@@ -865,39 +865,6 @@ Generate Dataset          Build Database
         GitHub Release
 ```
 
----
-
-# Security Concepts Demonstrated
-
-AuthWatch demonstrates practical experience with:
-
-- Security Information and Event Management (SIEM)
-- Authentication log analysis
-- Security monitoring
-- Threat detection
-- Threat hunting
-- Brute-force detection
-- Credential-stuffing detection
-- Event correlation
-- Behaviour-based detection
-- Authentication anomaly analysis
-- Time-window analysis
-- Source-IP analysis
-- False-positive reduction
-- SQL aggregation
-- SPL queries
-- Structured log ingestion
-- Security dashboards
-- Incident investigation concepts
-- Data preprocessing
-- Automated testing
-- Continuous Integration
-- Continuous Delivery
-- GitHub Actions
-- Release automation
-
----
-
 # Synthetic Data and Safety
 
 All authentication activity used by AuthWatch is **synthetic** and was generated specifically for educational and portfolio purposes.
