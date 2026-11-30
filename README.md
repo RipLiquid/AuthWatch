@@ -43,25 +43,10 @@ The AuthWatch SOC Dashboard was created using **Splunk Dashboard Studio** and pr
 
 ## Technologies
 
-### Security & Analytics
-
-- Splunk Enterprise
-- Splunk Search Processing Language (SPL)
-- SIEM Analytics
-- Security Log Analysis
-- Event Correlation
-- Threat Detection
-- Threat Hunting
-
-### Development
-
-- Python
-- SQL
-- SQLite
-- Git
-- GitHub
-- GitHub Actions
-- Python `unittest`
+- **Python** generates events, loads the database, and runs the tests.
+- **SQLite and SQL** support local analysis.
+- **Splunk Enterprise and SPL** power the dashboard and detections.
+- **GitHub Actions** runs CI and packages releases.
 
 ---
 
