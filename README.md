@@ -406,88 +406,18 @@ The release workflow is located at:
 
 # Running AuthWatch
 
-## 1. Clone the Repository
+Use Python 3.12, 3.13, or 3.14 and run these commands from a terminal.
 
 ```bash
 git clone https://github.com/RipLiquid/AuthWatch.git
 cd AuthWatch
-```
-
----
-
-## 2. Generate Authentication Logs
-
-```bash
 python src/generate_logs.py
-```
-
-Expected:
-
-```text
-Created 50,064 authentication events.
-```
-
-The generated dataset is saved to:
-
-```text
-data/authentication_logs.csv
-```
-
----
-
-## 3. Build the SQLite Database
-
-```bash
 python src/init_db.py
-```
-
-Expected:
-
-```text
-Loaded 50,064 events into data/authwatch.db
-```
-
----
-
-## 4. Run Threat Detections
-
-```bash
 python src/run_detections.py
-```
-
-Example output:
-
-```text
-=== AUTHWATCH SECURITY ANALYSIS ===
-
-Total authentication events: 50,064
-
-=== POSSIBLE BRUTE-FORCE ATTACKS ===
-
-IP: 198.51.100.41
-User: admin
-Failed Attempts: 30
-
-=== POSSIBLE CREDENTIAL-STUFFING ATTACKS ===
-
-IP: 203.0.113.80
-Accounts Targeted: 10
-Failed Attempts: 30
-
-=== POSSIBLE ACCOUNT COMPROMISE ===
-
-IP: 198.51.100.41
-User: admin
-Failed Attempts: 30
-```
-
----
-
-## 5. Run Automated Tests
-
-```bash
 python -m unittest discover -s tests -v
 ```
+
+The generator writes data/authentication_logs.csv, and the loader writes data/authwatch.db. The detection runner prints its findings in the terminal.
 
 ---
 
