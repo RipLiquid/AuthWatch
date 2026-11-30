@@ -16,7 +16,7 @@ AuthWatch also includes an automated **CI/CD pipeline** that validates the secur
 
 ![AuthWatch SOC Dashboard](images/authwatch_soc_dashboard.png)
 
-The AuthWatch SOC Dashboard was created using **Splunk Dashboard Studio** and provides a centralized view of authentication activity, failed login trends, suspicious source IPs, and detected attack patterns.
+*Splunk Dashboard Studio shows sign-in volume, failed-login trends, source IPs, and detection results.*
 
 ---
 
