@@ -99,43 +99,9 @@ Flag five or more failed sign-ins for the same username and source IP in one hou
 
 ## 2. Credential-Stuffing Detection
 
-Credential stuffing differs from traditional brute force because one source attempts authentication against **multiple different accounts**.
+Flag failed attempts against five or more distinct usernames from one source IP in one hourly bucket. The synthetic example has 30 failures across 10 accounts.
 
-### Detection Logic
-
-```text
-Same Source IP
-       +
-Failed Authentication Attempts
-       +
-5 or More Distinct Usernames
-       +
-Within One Hour
-       |
-       v
-Possible Credential-Stuffing Attack
-```
-
-Detected simulated activity:
-
-```text
-Detection Time:    2026-08-15 03:00:00
-Source IP:         203.0.113.80
-Accounts Targeted: 10
-Failed Attempts:   30
-```
-
-### SPL Detection
-
-```spl
-index=authwatch status="failed"
-| bin _time span=1h
-| stats dc(username) AS targeted_accounts count AS failed_attempts BY _time source_ip
-| where targeted_accounts >= 5
-| eval detection_time=strftime(_time,"%Y-%m-%d %H:%M:%S")
-| table detection_time source_ip targeted_accounts failed_attempts
-| sort - targeted_accounts
-```
+[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/credential-stuffing.md).
 
 ---
 
