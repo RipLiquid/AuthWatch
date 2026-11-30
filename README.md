@@ -224,43 +224,9 @@ This allows the project to demonstrate behaviour-based threat detection rather t
 
 ## 1. Brute-Force Detection
 
-AuthWatch detects repeated failed authentication attempts against the same account from the same source IP within a one-hour period.
+Flag five or more failed sign-ins for the same username and source IP in one hourly bucket. In the synthetic example, admin has 30 failures from 198.51.100.41.
 
-### Detection Logic
-
-```text
-Same Source IP
-       +
-Same Username
-       +
-5 or More Failed Attempts
-       +
-Within One Hour
-       |
-       v
-Possible Brute-Force Attack
-```
-
-Detected simulated attack:
-
-```text
-Detection Time:  2026-08-12 02:00:00
-Source IP:       198.51.100.41
-Username:        admin
-Failed Attempts: 30
-```
-
-### SPL Detection
-
-```spl
-index=authwatch status="failed"
-| bin _time span=1h
-| stats count AS failed_attempts BY _time source_ip username
-| where failed_attempts >= 5
-| eval detection_time=strftime(_time,"%Y-%m-%d %H:%M:%S")
-| table detection_time source_ip username failed_attempts
-| sort - failed_attempts
-```
+[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/brute-force.md).
 
 ---
 
