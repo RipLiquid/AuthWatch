@@ -182,41 +182,9 @@ are excluded from version control because they can be recreated using the includ
 
 # Dataset
 
-AuthWatch generates **50,064 authentication events** representing a combination of normal user activity and simulated suspicious authentication behaviour.
+The generator creates **50,064 synthetic authentication events** covering normal sign-ins and simulated suspicious activity. Each CSV row records a timestamp, username, source IP, country, event type, status, device, and an attack label.
 
-Each authentication event contains:
-
-```text
-timestamp
-username
-source_ip
-country
-event_type
-status
-device
-attack_type
-```
-
-Example event:
-
-```text
-2026-08-12 02:15:00,admin,198.51.100.41,Germany,login,failed,linux,brute_force
-```
-
-The `attack_type` field exists only as **ground truth for validating the synthetic dataset**.
-
-The SQL and SPL threat-detection logic does **not** use the `attack_type` field to identify suspicious events.
-
-Instead, attacks are detected using observable authentication behaviour such as:
-
-- Failed login frequency
-- Time windows
-- Source IP
-- Username
-- Distinct account count
-- Failed-to-success authentication sequences
-
-This allows the project to demonstrate behaviour-based threat detection rather than simply filtering pre-labeled attack data.
+The attack label is ground truth for validation. The SQL and SPL detectors use observed login behavior such as failed attempts within a time window, the number of distinct accounts, and failures followed by a success.
 
 ---
 
