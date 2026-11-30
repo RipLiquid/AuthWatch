@@ -2,13 +2,7 @@
 
 [![AuthWatch CI](https://github.com/RipLiquid/AuthWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/RipLiquid/AuthWatch/actions/workflows/ci.yml)
 
-**Security Threat Detection & SIEM Analytics Platform**
-
-AuthWatch is a cybersecurity analytics project built with **Python, SQL, SQLite, Splunk, SPL, and GitHub Actions**.
-
-The project generates synthetic authentication logs, stores and analyzes them using SQLite and SQL, ingests the events into Splunk, detects suspicious authentication behaviour, correlates security events, and visualizes the results through a SOC-style dashboard.
-
-AuthWatch also includes an automated **CI/CD pipeline** that validates the security analytics pipeline across multiple Python versions and supports tag-triggered GitHub releases.
+AuthWatch generates synthetic sign-in logs for testing authentication detections. It analyzes the events in SQLite and Splunk and shows suspicious sign-in activity on a Splunk dashboard.
 
 ---
 
