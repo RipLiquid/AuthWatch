@@ -211,36 +211,7 @@ Whether a successful authentication followed
 
 # Splunk Configuration
 
-The generated authentication dataset is ingested into Splunk using:
-
-```text
-Index:
-authwatch
-
-Source Type:
-authwatch:authentication
-```
-
-The structured CSV allows Splunk to extract fields including:
-
-```text
-timestamp
-username
-source_ip
-country
-event_type
-status
-device
-attack_type
-```
-
-The authentication timestamp is mapped to Splunk's `_time` field, enabling:
-
-- Time-series analytics
-- Time-windowed detections
-- Event correlation
-- Security dashboards
-- SPL threat hunting
+Import the generated CSV into the authwatch index using the authwatch:authentication source type. [Splunk setup](https://github.com/RipLiquid/AuthWatch/blob/main/docs/splunk-setup.md) lists the field and timestamp settings.
 
 ---
 
