@@ -500,42 +500,7 @@ The authentication timestamp is mapped to Splunk's `_time` field, enabling:
 
 # SQL Analysis
 
-AuthWatch implements similar detection logic directly against the SQLite database.
-
-Example brute-force detection:
-
-```sql
-SELECT
-    strftime('%Y-%m-%d %H:00:00', timestamp) AS hour_bucket,
-    source_ip,
-    username,
-    COUNT(*) AS failed_attempts
-FROM security_events
-WHERE status = 'failed'
-GROUP BY hour_bucket, source_ip, username
-HAVING COUNT(*) >= 5
-ORDER BY failed_attempts DESC;
-```
-
-This allows the same authentication dataset to be investigated using two different analytics approaches:
-
-```text
-           Authentication Logs
-                  |
-          +-------+-------+
-          |               |
-          v               v
-     SQL / SQLite     Splunk / SPL
-          |               |
-          v               v
-   Query-Based       SIEM-Based
-     Analysis         Analysis
-          |               |
-          +-------+-------+
-                  |
-                  v
-          Threat Detection
-```
+[Detection queries](sql/detection_queries.sql) analyze the same synthetic sign-ins in SQLite. For example, the brute-force query groups failures by hour, source IP, and username, returning groups with at least five attempts. The local detection runner prints the results for brute force, credential stuffing, and possible account compromise.
 
 ---
 
