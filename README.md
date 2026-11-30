@@ -16,22 +16,9 @@ AuthWatch generates synthetic sign-in logs for testing authentication detections
 
 ## Key Features
 
-- Generates **50,064 synthetic authentication events**
-- Stores authentication data in a SQLite database
-- Performs security analytics using SQL
-- Ingests structured authentication logs into Splunk
-- Uses custom **SPL threat-detection queries**
-- Detects brute-force authentication attacks
-- Detects credential-stuffing activity
-- Correlates failed authentication attempts with subsequent successful logins
-- Visualizes authentication activity over time
-- Identifies failed-login source IPs
-- Provides a SOC-style Splunk monitoring dashboard
-- Uses behaviour-based detections instead of relying on attack labels
-- Includes automated Python pipeline tests
-- Runs CI automatically on pushes and pull requests
-- Tests against Python **3.12, 3.13, and 3.14**
-- Includes a tag-triggered GitHub release workflow
+- Generate 50,064 synthetic sign-in events and store them in SQLite.
+- Run SQL and Splunk detections for brute force, credential stuffing, and failed-to-success login sequences.
+- Inspect authentication trends, failed-login sources, and detection results in the Splunk dashboard.
 
 ---
 
