@@ -308,62 +308,9 @@ index=authwatch status="failed"
 
 ## 3. Possible Account Compromise
 
-AuthWatch performs event correlation to identify repeated failed authentication attempts followed by a successful login from the **same source IP and user account**.
+Flag a successful login after at least five failures by the same username and source IP in one hourly bucket. In the synthetic example, the success follows the last of 30 failures by 13 seconds.
 
-Detected activity:
-
-```text
-Source IP:       198.51.100.41
-Username:        admin
-Failed Attempts: 30
-
-Last Failure:
-2026-08-12 02:18:52
-
-Successful Login:
-2026-08-12 02:19:05
-```
-
-The successful authentication occurred only **13 seconds after the final failed attempt**.
-
-### Detection Sequence
-
-```text
-30 Failed Authentication Attempts
-               |
-               v
-       Same Source IP
-               +
-         Same Username
-               |
-               v
-      Successful Login
-        13 Seconds Later
-               |
-               v
-   Possible Account Compromise
-```
-
-### SPL Detection
-
-```spl
-index=authwatch
-| eval event_time=_time
-| bin _time span=1h
-| stats
-    count(eval(status="failed")) AS failed_attempts
-    max(eval(if(status="failed", event_time, null()))) AS last_failure
-    min(eval(if(status="success", event_time, null()))) AS first_success
-    BY _time source_ip username
-| where failed_attempts >= 5
-    AND isnotnull(first_success)
-    AND first_success > last_failure
-| eval detection_time=strftime(_time,"%Y-%m-%d %H:%M:%S"),
-       last_failure=strftime(last_failure,"%Y-%m-%d %H:%M:%S"),
-       first_success=strftime(first_success,"%Y-%m-%d %H:%M:%S")
-| table detection_time source_ip username failed_attempts last_failure first_success
-| sort - failed_attempts
-```
+[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/possible-account-compromise.md).
 
 ---
 
