@@ -17,10 +17,11 @@ permissions:
 jobs:
   test:
     name: Test AuthWatch
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
 
     strategy:
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version:
           - "3.12"
           - "3.13"
@@ -46,6 +47,9 @@ jobs:
 
       - name: Run AuthWatch detections
         run: python src/run_detections.py
+
+      - name: Run integrated authentication and file integrity demo
+        run: python src/demo_integrated.py
 
       - name: Run automated tests
         run: python -m unittest discover -s tests -v

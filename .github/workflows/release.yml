@@ -28,6 +28,12 @@ jobs:
       - name: Build SQLite database
         run: python src/init_db.py
 
+      - name: Run AuthWatch detections
+        run: python src/run_detections.py
+
+      - name: Run integrated authentication and file integrity demo
+        run: python src/demo_integrated.py
+
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
 
@@ -40,21 +46,39 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
       - name: Create release package
+        env:
+          TAG_NAME: ${{ github.ref_name }}
         run: |
           mkdir authwatch-release
-          cp -r src authwatch-release/
-          cp -r sql authwatch-release/
-          cp -r images authwatch-release/
-          cp README.md authwatch-release/
-          cp .gitignore authwatch-release/
-          zip -r AuthWatch-${{ github.ref_name }}.zip authwatch-release
+          cp -r src sql images docs tests authwatch-release/
+          cp README.md .gitignore authwatch-release/
+          zip -r "AuthWatch-${TAG_NAME}.zip" authwatch-release
+
+      - name: Verify extracted release package
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          release_dir=$(mktemp -d)
+          unzip -q "AuthWatch-${TAG_NAME}.zip" -d "$release_dir"
+          cd "$release_dir/authwatch-release"
+          python src/generate_logs.py
+          python src/init_db.py
+          python src/run_detections.py
+          python src/demo_integrated.py
+          python -m unittest discover -s tests -v
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            "AuthWatch-${{ github.ref_name }}.zip" \
-            --title "AuthWatch ${{ github.ref_name }}" \
+          gh release create "$TAG_NAME" \
+            "AuthWatch-${TAG_NAME}.zip" \
+            --title "AuthWatch $TAG_NAME" \
             --generate-notes

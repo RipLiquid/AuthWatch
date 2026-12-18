@@ -2,7 +2,7 @@
 
 [![AuthWatch CI](https://github.com/RipLiquid/AuthWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/RipLiquid/AuthWatch/actions/workflows/ci.yml)
 
-AuthWatch generates synthetic sign-in logs for testing authentication detections. It analyzes the events in SQLite and Splunk and shows suspicious sign-in activity on a Splunk dashboard.
+AuthWatch is a security monitoring lab that combines authentication analysis with SHA-256 file integrity monitoring. It analyzes suspicious sign-ins, identifies changed files, and correlates suspicious successful logins with later file-change observations on the same host. Use SQLite for local analysis and Splunk for investigation.
 
 ---
 
@@ -18,13 +18,16 @@ AuthWatch generates synthetic sign-in logs for testing authentication detections
 
 - Generate 50,064 synthetic sign-in events and store them in SQLite.
 - Run SQL and Splunk detections for brute force, credential stuffing, and failed-to-success login sequences.
+- Create a SHA-256 file baseline and scan for modified, new, and deleted files.
+- Correlate file-change observations within 30 minutes of a suspicious successful login on the same host.
+- Export authentication, integrity, and correlation findings as JSON for investigation.
 - Inspect authentication trends, failed-login sources, and detection results in the Splunk dashboard.
 
 ---
 
 ## Technologies
 
-- **Python** generates events, loads the database, and runs the tests.
+- **Python** generates events, scans file integrity, loads the database, and runs the tests.
 - **SQLite and SQL** support local analysis.
 - **Splunk Enterprise and SPL** power the dashboard and detections.
 - **GitHub Actions** runs CI and packages releases.
@@ -33,7 +36,32 @@ AuthWatch generates synthetic sign-in logs for testing authentication detections
 
 ## Project Architecture
 
-[The Python generator](src/generate_logs.py) writes synthetic sign-ins to the same CSV used by both paths. [The SQLite loader](src/init_db.py) imports the file for local SQL analysis. Import the CSV into Splunk to run the SPL searches and dashboard against the same events.
+[The Python generator](src/generate_logs.py) writes synthetic sign-ins to CSV. [The integrity scanner](src/integrity_checker.py) compares a monitored directory to a saved SHA-256 baseline and writes changes to JSONL. [The SQLite loader](src/init_db.py) imports both event streams into one database. The [detection runner](src/run_detections.py) reports individual detections and same-host correlations. The files can also be imported into Splunk using the [setup guide](docs/splunk-setup.md).
+
+```mermaid
+flowchart LR
+    A[Synthetic sign-ins] --> B[Authentication CSV]
+    C[Monitored sample directory] --> D[SHA-256 baseline and scan]
+    D --> E[File changes JSONL]
+    B --> F[SQLite]
+    E --> F
+    F --> G[Detection and correlation]
+    G --> H[Terminal and JSON findings]
+    B --> I[Splunk]
+    E --> I
+```
+
+## Integrated demo
+
+From a fresh checkout, run:
+
+```bash
+python src/demo_integrated.py
+```
+
+The demo creates synthetic sign-ins, establishes a baseline of a sample directory, simulates file changes, and runs the combined pipeline. Review the report at `data/integrity_demo/findings.json` and the separate SQLite database at `data/integrity_demo/authwatch.db`.
+
+The simulated compromised sign-in occurs on `auth-server-01` at `02:19:05`. The scan at `02:20:00` observes a modified `auth-service.conf`, a deleted `review.marker`, and a new `unexpected.txt`. Each observed change correlates with the suspicious sign-in 55 seconds earlier. See [File integrity monitoring](docs/file-integrity.md) and [Authentication and file integrity correlation](docs/detections/authentication-file-integrity-correlation.md) for individual commands, event fields, and investigation examples.
 
 ---
 
@@ -54,13 +82,19 @@ AuthWatch/
 ├── sql/
 │   └── detection_queries.sql
 │
+├── docs/
+│   ├── detections/
+│   ├── file-integrity.md
+│   └── splunk-setup.md
+│
 ├── src/
+│   ├── demo_integrated.py
 │   ├── generate_logs.py
 │   ├── init_db.py
+│   ├── integrity_checker.py
 │   └── run_detections.py
 │
 ├── tests/
-│   └── test_pipeline.py
 │
 ├── .gitignore
 └── README.md
@@ -73,15 +107,16 @@ Generated files such as:
 ```text
 data/authentication_logs.csv
 data/authwatch.db
+data/integrity_demo/
 ```
 
-are excluded from version control because they can be recreated using the included Python scripts.
+are excluded from version control because they can be recreated using the included Python scripts. Keep all private input logs, baselines, and file-change reports outside version control as well.
 
 ---
 
 # Dataset
 
-The generator creates **50,064 synthetic authentication events** covering normal sign-ins and simulated suspicious activity. Each CSV row records a timestamp, username, source IP, country, event type, status, device, and an attack label.
+The generator creates **50,064 synthetic authentication events** covering normal sign-ins and simulated suspicious activity. Each CSV row records a timestamp, username, source IP, country, event type, status, device, an attack label, and the monitored host. Existing CSV files with no host can still be loaded for authentication-only detection.
 
 The attack label is ground truth for validation. The SQL and SPL detectors use observed login behavior such as failed attempts within a time window, the number of distinct accounts, and failures followed by a success.
 
@@ -91,25 +126,41 @@ The attack label is ground truth for validation. The SQL and SPL detectors use o
 
 ## 1. Brute-Force Detection
 
-Flag five or more failed sign-ins for the same username and source IP in one hourly bucket. In the synthetic example, admin has 30 failures from 198.51.100.41.
+Flag five or more failed sign-ins for the same host, username, and source IP in one hourly bucket. In the synthetic example, admin has 30 failures from 198.51.100.41.
 
-[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/brute-force.md).
+[View the SPL search](docs/detections/brute-force.md).
 
 ---
 
 ## 2. Credential-Stuffing Detection
 
-Flag failed attempts against five or more distinct usernames from one source IP in one hourly bucket. The synthetic example has 30 failures across 10 accounts.
+Flag failed attempts against five or more distinct usernames on one host from one source IP in one hourly bucket. The synthetic example has 30 failures across 10 accounts.
 
-[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/credential-stuffing.md).
+[View the SPL search](docs/detections/credential-stuffing.md).
 
 ---
 
 ## 3. Possible Account Compromise
 
-Flag a successful login after at least five failures by the same username and source IP in one hourly bucket. In the synthetic example, the success follows the last of 30 failures by 13 seconds.
+Flag a successful login after at least five failures by the same host, username, and source IP in one hourly bucket. In the synthetic example, the success follows the last of 30 failures by 13 seconds.
 
-[View the SPL search](https://github.com/RipLiquid/AuthWatch/blob/main/docs/detections/possible-account-compromise.md).
+[View the SPL search](docs/detections/possible-account-compromise.md).
+
+---
+
+## 4. File Integrity Monitoring
+
+Detect modified, new, and deleted files by comparing saved SHA-256 hashes to the current state of a monitored directory. Each change records a host, relative path, observation time, type of change, and previous and current hashes where applicable.
+
+[View the file integrity guide](docs/file-integrity.md).
+
+---
+
+## 5. Authentication and File Integrity Correlation
+
+Flag a file integrity change observed strictly after a suspicious successful login within a 30-minute window on the same known host. This provides evidence for an investigation of possible post-login activity. A matching host and time window cannot establish that the login caused the file change.
+
+[View the correlation guide](docs/detections/authentication-file-integrity-correlation.md).
 
 ---
 
@@ -211,13 +262,13 @@ Whether a successful authentication followed
 
 # Splunk Configuration
 
-Import the generated CSV into the authwatch index using the authwatch:authentication source type. [Splunk setup](https://github.com/RipLiquid/AuthWatch/blob/main/docs/splunk-setup.md) lists the field and timestamp settings.
+Import the generated CSV and optional integrity JSONL into the `authwatch` index using the distinct `authwatch:authentication` and `authwatch:file_integrity` source types. [Splunk setup](docs/splunk-setup.md) lists the field and timestamp settings and links to example searches. The dashboard screenshot above shows the authentication-only dashboard.
 
 ---
 
 # SQL Analysis
 
-[Detection queries](sql/detection_queries.sql) analyze the same synthetic sign-ins in SQLite. For example, the brute-force query groups failures by hour, source IP, and username, returning groups with at least five attempts. The local detection runner prints the results for brute force, credential stuffing, and possible account compromise.
+[Detection queries](sql/detection_queries.sql) analyze the same synthetic sign-ins in SQLite. For example, the brute-force query groups failures by hour, host, source IP, and username, returning groups with at least five attempts. The local detection runner prints the results for brute force, credential stuffing, and possible account compromise, along with file integrity changes and correlations when those events have been loaded.
 
 ---
 
@@ -227,36 +278,7 @@ AuthWatch includes automated tests using Python's built-in `unittest` framework.
 
 The test suite validates the expected security behaviour of the pipeline.
 
-Current tests verify:
-
-```text
-Total Event Count
-        |
-        v
-Expected: 50,064 events
-
-
-Brute-Force Detection
-        |
-        v
-198.51.100.41
-admin
-30 failed attempts
-
-
-Credential-Stuffing Detection
-        |
-        v
-203.0.113.80
-10 targeted accounts
-30 failed attempts
-
-
-Account Compromise Sequence
-        |
-        v
-Successful authentication after brute-force activity
-```
+The suite checks the authentication pipeline, expected detection results, file baselines and changes, and the integration between authentication findings and file integrity events.
 
 Run the tests locally using:
 
@@ -264,25 +286,11 @@ Run the tests locally using:
 python -m unittest discover -s tests -v
 ```
 
-Expected result:
-
-```text
-test_account_compromise_sequence ... ok
-test_brute_force_detection ... ok
-test_credential_stuffing_detection ... ok
-test_total_event_count ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests
-
-OK
-```
-
 ---
 
 # Continuous Integration and Releases
 
-[CI](.github/workflows/ci.yml) runs the pipeline and tests with Python 3.12, 3.13, and 3.14 on pushes and pull requests targeting main. The [release workflow](.github/workflows/release.yml) validates version tags beginning with v and publishes a ZIP to GitHub Releases.
+[CI](.github/workflows/ci.yml) runs the authentication-only pipeline, the integrated demo, and the tests on Ubuntu and Windows with Python 3.12, 3.13, and 3.14 on pushes and pull requests targeting main. The [release workflow](.github/workflows/release.yml) validates version tags beginning with `v`, packages the source, SQL, documentation, screenshots, and tests, and verifies the extracted ZIP before publishing a GitHub Release.
 
 ---
 
@@ -299,13 +307,20 @@ python src/run_detections.py
 python -m unittest discover -s tests -v
 ```
 
-The generator writes data/authentication_logs.csv, and the loader writes data/authwatch.db. The detection runner prints its findings in the terminal.
+The generator writes `data/authentication_logs.csv`, and the loader writes `data/authwatch.db`. The detection runner prints its findings in the terminal. To include file integrity events from a scan and export a report, run:
+
+```bash
+python src/init_db.py --integrity-events data/file_changes.jsonl
+python src/run_detections.py --output data/findings.json
+```
+
+See the [file integrity guide](docs/file-integrity.md) for the baseline and scan commands. Use `--json` with `run_detections.py` for JSON on standard output. Both `init_db.py` and `run_detections.py` support `--database PATH` for an isolated database, and the loader accepts `--auth-csv PATH` for a different CSV file.
 
 ---
 
 # Synthetic Data and Safety
 
-All authentication activity used by AuthWatch is **synthetic** and was generated specifically for educational and portfolio purposes.
+The included authentication and file-change demonstrations use **synthetic** data generated for educational and portfolio purposes.
 
 No real:
 
@@ -319,6 +334,12 @@ No real:
 are used.
 
 The project uses private and documentation-only IP address ranges to avoid representing real-world attack infrastructure.
+
+The integrity scanner should be used on directories you own or have permission to monitor. It records relative paths and SHA-256 hashes without storing file contents in event reports. Baselines additionally contain the monitored root and host name. Store these files securely, since names and hashes may still disclose sensitive information. A file-change timestamp records when the scan observed the change and may be later than the actual modification. A baseline represents one snapshot and should be reviewed before replacement.
+
+The lab does not provide real-time endpoint protection or attribute activity to a user solely from a correlation. Authentication detections use fixed hourly buckets. Scan results and possible compromise findings require analyst review.
+
+The native file integrity component is adapted from RipLiquid's HashGuard project.
 
 ---
 
