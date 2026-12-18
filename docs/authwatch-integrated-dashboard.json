@@ -1,0 +1,223 @@
+{
+  "title": "AuthWatch Integrated SOC",
+  "description": "Investigate authentication detections and scan observations using the AuthWatch synthetic lab. Observation time does not prove when a file changed or who changed it.",
+  "inputs": {
+    "input_global_trp": {
+      "type": "input.timerange",
+      "title": "Event time range",
+      "options": {
+        "token": "global_time",
+        "defaultValue": "0,now"
+      }
+    }
+  },
+  "defaults": {
+    "dataSources": {
+      "ds.search": {
+        "options": {
+          "queryParameters": {
+            "earliest": "$global_time.earliest$",
+            "latest": "$global_time.latest$"
+          }
+        }
+      }
+    }
+  },
+  "visualizations": {
+    "viz_auth_summary": {
+      "type": "splunk.table",
+      "title": "Authentication summary",
+      "dataSources": {
+        "primary": "ds_auth_summary"
+      }
+    },
+    "viz_fim_summary": {
+      "type": "splunk.table",
+      "title": "File integrity changes",
+      "dataSources": {
+        "primary": "ds_fim_summary"
+      }
+    },
+    "viz_brute_force": {
+      "type": "splunk.table",
+      "title": "AUTH-001 • Brute force",
+      "dataSources": {
+        "primary": "ds_brute_force"
+      }
+    },
+    "viz_credential_stuffing": {
+      "type": "splunk.table",
+      "title": "AUTH-002 • Credential stuffing",
+      "dataSources": {
+        "primary": "ds_credential_stuffing"
+      }
+    },
+    "viz_compromise": {
+      "type": "splunk.table",
+      "title": "AUTH-003 • Possible account compromise",
+      "dataSources": {
+        "primary": "ds_compromise"
+      }
+    },
+    "viz_integrity": {
+      "type": "splunk.table",
+      "title": "FIM-001 • File integrity observations",
+      "dataSources": {
+        "primary": "ds_integrity"
+      }
+    },
+    "viz_correlation": {
+      "type": "splunk.table",
+      "title": "CORR-001 • Same-host file observations within 30 minutes after suspicious success",
+      "dataSources": {
+        "primary": "ds_correlation"
+      }
+    }
+  },
+  "dataSources": {
+    "ds_auth_summary": {
+      "type": "ds.search",
+      "name": "Authentication summary",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\"\n| stats count AS total_sign_ins count(eval(status=\"success\")) AS successful_sign_ins count(eval(status=\"failed\")) AS failed_sign_ins"
+      }
+    },
+    "ds_fim_summary": {
+      "type": "ds.search",
+      "name": "File integrity changes",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:file_integrity\"\n| spath input=_raw\n| dedup event_id\n| stats count BY change_type"
+      }
+    },
+    "ds_brute_force": {
+      "type": "ds.search",
+      "name": "AUTH-001 • Brute force",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"failed\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host))\n| bin _time span=1h\n| stats count AS failed_attempts BY _time authwatch_host source_ip username\n| where failed_attempts >= 5\n| eval detection_time=strftime(_time,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host source_ip username failed_attempts\n| sort - failed_attempts"
+      }
+    },
+    "ds_credential_stuffing": {
+      "type": "ds.search",
+      "name": "AUTH-002 • Credential stuffing",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"failed\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host))\n| bin _time span=1h\n| stats dc(username) AS targeted_accounts count AS failed_attempts BY _time authwatch_host source_ip\n| where targeted_accounts >= 5\n| eval detection_time=strftime(_time,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host source_ip targeted_accounts failed_attempts\n| sort - targeted_accounts"
+      }
+    },
+    "ds_compromise": {
+      "type": "ds.search",
+      "name": "AUTH-003 • Possible account compromise",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\"\n| eval event_time=_time, tie_order=if(status=\"success\",0,1),\n    authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host))\n| bin _time span=1h\n| sort 0 authwatch_host source_ip username _time event_time tie_order\n| streamstats current=f count(eval(status=\"failed\")) AS failed_attempts\n    max(eval(if(status=\"failed\", event_time, null()))) AS last_failure\n    BY _time authwatch_host source_ip username\n| where status=\"success\" AND failed_attempts >= 5 AND event_time > last_failure\n| sort 0 event_time\n| dedup _time authwatch_host source_ip username\n| eval detection_time=strftime(_time,\"%Y-%m-%d %H:%M:%S\"),\n       last_failure=strftime(last_failure,\"%Y-%m-%d %H:%M:%S\"),\n       first_success=strftime(event_time,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host source_ip username failed_attempts last_failure first_success\n| sort - failed_attempts"
+      }
+    },
+    "ds_integrity": {
+      "type": "ds.search",
+      "name": "FIM-001 • File integrity observations",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:file_integrity\"\n| spath input=_raw path=host output=authwatch_host\n| spath input=_raw\n| dedup event_id\n| table _time authwatch_host event_id path change_type previous_sha256 current_sha256\n| sort - _time"
+      }
+    },
+    "ds_correlation": {
+      "type": "ds.search",
+      "name": "CORR-001 • Same-host file observations within 30 minutes after suspicious success",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\"\n| eval authwatch_host=trim(authwatch_host)\n| where isnotnull(authwatch_host) AND len(authwatch_host)>0 AND lower(authwatch_host)!=\"unknown\"\n| eval event_time=_time, tie_order=if(status=\"success\",0,1)\n| bin _time span=1h\n| sort 0 authwatch_host source_ip username _time event_time tie_order\n| streamstats current=f count(eval(status=\"failed\")) AS failed_attempts\n    max(eval(if(status=\"failed\",event_time,null()))) AS last_failure\n    BY _time authwatch_host source_ip username\n| where status=\"success\" AND failed_attempts>=5 AND event_time>last_failure\n| sort 0 event_time\n| dedup _time authwatch_host source_ip username\n| rename event_time AS successful_login\n| fields authwatch_host source_ip username successful_login failed_attempts last_failure\n| join type=inner max=0 authwatch_host [\n    search index=authwatch sourcetype=\"authwatch:file_integrity\"\n    | spath input=_raw path=host output=authwatch_host\n    | spath input=_raw\n    | dedup event_id\n    | eval change_time=_time\n    | fields authwatch_host event_id change_time path change_type previous_sha256 current_sha256\n]\n| eval elapsed_seconds=change_time-successful_login\n| where elapsed_seconds>0 AND elapsed_seconds<=1800\n| eval rule_id=\"CORR-001\", severity=\"high\",\n    successful_login=strftime(successful_login,\"%Y-%m-%d %H:%M:%S\"),\n    change_time=strftime(change_time,\"%Y-%m-%d %H:%M:%S\")\n| table rule_id severity authwatch_host username source_ip failed_attempts successful_login change_time elapsed_seconds path change_type previous_sha256 current_sha256\n| sort - change_time"
+      }
+    }
+  },
+  "layout": {
+    "globalInputs": [
+      "input_global_trp"
+    ],
+    "layoutDefinitions": {
+      "layout_1": {
+        "type": "absolute",
+        "options": {
+          "width": 1600,
+          "height": 1520,
+          "display": "auto"
+        },
+        "structure": [
+          {
+            "item": "viz_auth_summary",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 20,
+              "w": 900,
+              "h": 170
+            }
+          },
+          {
+            "item": "viz_fim_summary",
+            "type": "block",
+            "position": {
+              "x": 940,
+              "y": 20,
+              "w": 640,
+              "h": 170
+            }
+          },
+          {
+            "item": "viz_brute_force",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 210,
+              "w": 770,
+              "h": 300
+            }
+          },
+          {
+            "item": "viz_credential_stuffing",
+            "type": "block",
+            "position": {
+              "x": 810,
+              "y": 210,
+              "w": 770,
+              "h": 300
+            }
+          },
+          {
+            "item": "viz_compromise",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 530,
+              "w": 1560,
+              "h": 270
+            }
+          },
+          {
+            "item": "viz_integrity",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 820,
+              "w": 1560,
+              "h": 310
+            }
+          },
+          {
+            "item": "viz_correlation",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 1150,
+              "w": 1560,
+              "h": 350
+            }
+          }
+        ]
+      }
+    },
+    "tabs": {
+      "items": [
+        {
+          "label": "Integrated investigation",
+          "layoutId": "layout_1"
+        }
+      ]
+    }
+  }
+}

@@ -3,9 +3,8 @@ import random
 from datetime import datetime, timedelta
 from pathlib import Path
 
-random.seed(42)
-
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "authentication_logs.csv"
+DEMO_HOST = "auth-server-01"
 
 USERS = [
     "admin", "daniyal", "jsmith", "achen", "mgarcia",
@@ -36,7 +35,8 @@ FIELDS = [
     "event_type",
     "status",
     "device",
-    "attack_type"
+    "attack_type",
+    "host"
 ]
 
 
@@ -134,7 +134,9 @@ def suspicious_login_events(start):
     return events
 
 
-def generate_logs(normal_count=50000):
+def generate_logs(normal_count=50000, *, output=OUTPUT):
+    random.seed(42)
+    output = Path(output)
     start = datetime(2026, 8, 1, 0, 0, 0)
     end = datetime(2026, 8, 20, 23, 59, 59)
 
@@ -144,17 +146,20 @@ def generate_logs(normal_count=50000):
     events += credential_stuffing_events(datetime(2026, 8, 15, 3, 5, 0))
     events += suspicious_login_events(datetime(2026, 8, 18, 1, 30, 0))
 
+    for event in events:
+        event["host"] = DEMO_HOST
+
     events.sort(key=lambda event: event["timestamp"])
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
 
-    with OUTPUT.open("w", newline="", encoding="utf-8") as file:
+    with output.open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(events)
 
     print(f"Created {len(events):,} authentication events.")
-    print(f"Saved to: {OUTPUT}")
+    print(f"Saved to: {output}")
 
 
 if __name__ == "__main__":
