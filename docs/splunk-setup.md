@@ -5,7 +5,7 @@
 Generate the CSV from the repository root with `python src/generate_logs.py`, or generate both streams with `python src/demo_integrated.py`.
 
 1. Import `data/authentication_logs.csv` (or `data/integrity_demo/authentication_logs.csv`) into the `authwatch` index using the `authwatch:authentication` sourcetype.
-2. Set the CSV `timestamp` column as Splunk's `_time` field. Interpret the timestamp format `%Y-%m-%d %H:%M:%S` in UTC. Set the Splunk user preference timezone to UTC for consistent displayed times and hourly buckets.
+2. Set the CSV `timestamp` column as Splunk's `_time` field. Interpret the timestamp format `%Y-%m-%d %H:%M:%S` in UTC. Set the Splunk user preference timezone to UTC for consistent displayed times and rolling-window comparisons.
 3. Confirm extraction of `timestamp`, `username`, `source_ip`, `country`, `event_type`, `status`, `device`, and `attack_type` from the CSV headers.
 4. Store the CSV's monitored-host value in the field `authwatch_host`. Splunk also has a built-in `host` metadata field identifying the source of indexed events. Use a copy of the CSV with the final `host` header renamed to `authwatch_host` before uploading, or configure an equivalent event-field extraction. Older CSV files omit the monitored host and remain suitable for authentication-only searches.
 
@@ -29,7 +29,7 @@ For the included demo, select an absolute time range that covers August 1 throug
 The [integrated Dashboard Studio JSON](authwatch-integrated-dashboard.json) contains an authentication summary, integrity change counts, three authentication investigations, a file observation table, and the correlation table. Create a Dashboard Studio dashboard, open its source-code editor, replace the definition with the contents of that file, and save. Select an appropriate time range for the imported events. The definition follows the [Dashboard Studio source format](https://help.splunk.com/en/splunk-enterprise/create-dashboards-and-reports/dashboard-studio/10.6/source-code-editor/what-is-a-dashboard-definition). The dashboard and SPL examples require validation in Splunk; the integrated demo and automated tests exercise the local SQLite/Python pipeline.
 
 - [Brute-force activity](detections/brute-force.md)
-- [Credential stuffing](detections/credential-stuffing.md)
+- [Multi-account failures](detections/credential-stuffing.md)
 - [Possible account compromise](detections/possible-account-compromise.md)
 - File integrity observations, using the SPL below
 - [Authentication and file integrity correlation](detections/authentication-file-integrity-correlation.md)

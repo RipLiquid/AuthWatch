@@ -173,6 +173,7 @@ class TestIntegratedDetections(unittest.TestCase):
         self.assertEqual(report, json.loads(output.read_text(encoding="utf-8")))
         self.assertEqual(report["total_authentication_events"], 50064)
         self.assertEqual(report["total_integrity_events"], 0)
+        self.assertEqual(len(report["findings"]), 3)
         findings = {finding["rule_id"]: finding for finding in report["findings"]}
         self.assertEqual(set(findings), {"AUTH-001", "AUTH-002", "AUTH-003"})
         self.assertEqual(findings["AUTH-001"]["evidence"]["failed_attempts"], 30)
@@ -264,6 +265,25 @@ class TestIntegratedDetections(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["timestamp"], "2026-08-12 02:15:00")
         self.assertEqual(findings[0]["evidence"]["failed_attempts"], 5)
+
+    def test_correlation_retains_later_qualifying_success_in_same_episode(self):
+        auth_events = [(f"2026-08-12 02:1{i}:00", "failed", "auth-server-01") for i in range(5)]
+        auth_events.extend([
+            ("2026-08-12 02:15:00", "success", "auth-server-01"),
+            ("2026-08-12 02:35:00", "success", "auth-server-01"),
+        ])
+        self.write_events([self.event("later", "2026-08-12 02:50:00")])
+        self.build(integrity=True, auth_csv=self.write_auth_fixture(auth_events))
+        report = run_detections(self.database)
+        compromises = [f for f in report["findings"] if f["rule_id"] == "AUTH-003"]
+        correlations = [f for f in report["findings"] if f["rule_id"] == "CORR-001"]
+        self.assertEqual(len(compromises), 1)
+        self.assertEqual(compromises[0]["evidence"]["successful_logins"], [
+            "2026-08-12 02:15:00", "2026-08-12 02:35:00",
+        ])
+        self.assertEqual(len(correlations), 1)
+        self.assertEqual(correlations[0]["evidence"]["successful_login"], "2026-08-12 02:35:00")
+        self.assertEqual(correlations[0]["evidence"]["elapsed_seconds"], 900)
 
     def test_integrity_only_import_without_auth_csv_and_with_existing_auth(self):
         self.write_events([self.event("first", "2026-08-12 02:20:05")])

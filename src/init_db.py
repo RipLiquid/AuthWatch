@@ -240,10 +240,11 @@ def build_database(*, auth_csv=CSV_FILE, database=DB_FILE, integrity_events=None
         print(f"Imported {inserted:,} new integrity events ({integrity_count:,} total).")
 
 
-def main():
+def main(argv=None, *, cwd_defaults=False):
     parser = argparse.ArgumentParser(description="Build the AuthWatch database.")
-    parser.add_argument("--auth-csv", type=Path, default=CSV_FILE)
-    parser.add_argument("--database", type=Path, default=DB_FILE)
+    data_dir = Path.cwd() / "data" if cwd_defaults else ROOT / "data"
+    parser.add_argument("--auth-csv", type=Path, default=data_dir / "authentication_logs.csv")
+    parser.add_argument("--database", type=Path, default=data_dir / "authwatch.db")
     parser.add_argument(
         "--integrity-events", type=Path,
         help="Optional JSONL file of changed file events from the integrity scanner.",
@@ -252,7 +253,7 @@ def main():
         "--integrity-only", action="store_true",
         help="Import integrity events without replacing authentication data.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         build_database(
             auth_csv=args.auth_csv, database=args.database,
