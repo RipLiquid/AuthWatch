@@ -28,6 +28,8 @@ For the included demo, select an absolute time range that covers August 1 throug
 
 The [integrated Dashboard Studio JSON](authwatch-integrated-dashboard.json) includes authentication and integrity summaries, seven authentication investigations, a file observation table, and the correlation table. The two advanced baseline searches are intentionally scoped to `auth-advanced-01` for a bounded Splunk lab. Create a Dashboard Studio dashboard, open its source-code editor, replace the definition with the contents of that file, and save. Select an appropriate time range for the imported events. The definition follows the [Dashboard Studio source format](https://help.splunk.com/en/splunk-enterprise/create-dashboards-and-reports/dashboard-studio/10.6/source-code-editor/what-is-a-dashboard-definition). The dashboard and SPL examples require validation in Splunk; the integrated demo and automated tests exercise the local SQLite/Python pipeline.
 
+The original authentication-only demo is shown in the [SOC dashboard screenshot](../images/authwatch_soc_dashboard.png) and [detection results screenshot](../images/authwatch_detections.png).
+
 - [Brute-force activity](detections/brute-force.md)
 - [Multi-account failures](detections/credential-stuffing.md)
 - [Possible account compromise](detections/possible-account-compromise.md)
