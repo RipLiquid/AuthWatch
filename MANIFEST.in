@@ -1,0 +1,8 @@
+include README.md LICENSE SECURITY.md CHANGELOG.md
+include .gitignore
+recursive-include .github/workflows *.yml
+recursive-include docs *.md *.json
+recursive-include images *.png
+recursive-include sql *.sql
+recursive-include tests *.py
+global-exclude *.py[cod]

@@ -1,3 +1,4 @@
+import argparse
 import csv
 import random
 from datetime import datetime, timedelta
@@ -40,20 +41,20 @@ FIELDS = [
 ]
 
 
-def random_timestamp(start, end):
+def random_timestamp(start, end, rng=random):
     total_seconds = int((end - start).total_seconds())
-    return start + timedelta(seconds=random.randint(0, total_seconds))
+    return start + timedelta(seconds=rng.randint(0, total_seconds))
 
 
-def normal_event(start, end):
+def normal_event(start, end, rng=random):
     return {
-        "timestamp": random_timestamp(start, end).isoformat(sep=" "),
-        "username": random.choice(USERS),
-        "source_ip": random.choice(NORMAL_IPS),
+        "timestamp": random_timestamp(start, end, rng).isoformat(sep=" "),
+        "username": rng.choice(USERS),
+        "source_ip": rng.choice(NORMAL_IPS),
         "country": "Canada",
         "event_type": "login",
-        "status": random.choices(["success", "failed"], weights=[96, 4], k=1)[0],
-        "device": random.choice(DEVICES),
+        "status": rng.choices(["success", "failed"], weights=[96, 4], k=1)[0],
+        "device": rng.choice(DEVICES),
         "attack_type": "normal"
     }
 
@@ -134,13 +135,15 @@ def suspicious_login_events(start):
     return events
 
 
-def generate_logs(normal_count=50000, *, output=OUTPUT):
-    random.seed(42)
+def generate_logs(normal_count=50000, *, output=OUTPUT, seed=42):
+    if type(normal_count) is not int or normal_count < 0:
+        raise ValueError("normal_count must be a nonnegative integer.")
+    rng = random.Random(seed)
     output = Path(output)
     start = datetime(2026, 8, 1, 0, 0, 0)
     end = datetime(2026, 8, 20, 23, 59, 59)
 
-    events = [normal_event(start, end) for _ in range(normal_count)]
+    events = [normal_event(start, end, rng) for _ in range(normal_count)]
 
     events += brute_force_events(datetime(2026, 8, 12, 2, 15, 0))
     events += credential_stuffing_events(datetime(2026, 8, 15, 3, 5, 0))
@@ -162,5 +165,17 @@ def generate_logs(normal_count=50000, *, output=OUTPUT):
     print(f"Saved to: {output}")
 
 
+def main(argv=None, *, cwd_defaults=False):
+    parser = argparse.ArgumentParser(description="Generate synthetic authentication events.")
+    parser.add_argument("--normal-count", type=int, default=50000)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--output", type=Path, default=Path.cwd() / "data/authentication_logs.csv" if cwd_defaults else OUTPUT)
+    args = parser.parse_args(argv)
+    try:
+        generate_logs(args.normal_count, output=args.output, seed=args.seed)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Error: {error}\n")
+
+
 if __name__ == "__main__":
-    generate_logs()
+    main()

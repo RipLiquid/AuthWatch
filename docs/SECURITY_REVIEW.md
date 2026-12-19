@@ -1,0 +1,31 @@
+# AuthWatch security review
+
+## Scope and trust boundaries
+
+AuthWatch 1.1 is a local Python and SQLite application with command-line entry points for generating input, scanning files, importing event data and reporting findings. The runtime uses the Python standard library. Splunk import and dashboard setup are optional, manual operations in an independently administered Splunk environment.
+
+The synthetic examples use private and documentation-only IP ranges and a temporary directory that contains disposable files. Authentication CSV, integrity JSONL, baselines, SQLite databases and findings reports reside on the machine running AuthWatch. These artifacts can describe accounts, hosts, file paths and content hashes. Restrict access to them and publish only synthetic fixtures.
+
+## Controls and remaining risks
+
+| Surface | Current control and remaining risk |
+|---|---|
+| SQLite ingestion | Input fields are inserted through parameterized statements. The importer checks the integrity-event schema, normalized paths, timestamps, digest format and event ID, and applies database updates in a transaction. AuthWatch trusts the provenance of telemetry supplied by the operator. |
+| Monitored paths | The file scanner requires a canonical directory and stores relative paths. It rejects links, reparse points and nonregular files, checks for changes during scans, and writes baselines and reports outside the monitored root. Concurrent filesystem changes and untrusted operators can still affect a snapshot. |
+| Baseline integrity | Existing baselines require explicit replacement. SHA-256 digests measure changes against a baseline. Preserve the baseline in an access-controlled location because a user who can rewrite the baseline can obscure changes. |
+| Structured findings | Stable identifiers and parameterized detection queries support repeatable analysis. Event and finding identifiers are hashes of data fields and are reproducibility aids rather than authenticated telemetry or signed evidence. |
+| Correlation | A file observation must occur within the configured interval after a suspicious success on the same known host. Correlation indicates temporal proximity of observations. The scan timestamp does not establish when, by whom, or why a file changed. |
+| Secret exposure | No runtime credentials are needed for the synthetic or local SQLite workflows. Generated data and build outputs are ignored by Git. CI runs redacted secret scanning against the checkout and Git history. |
+| Release integrity | Workflows pin third-party action revisions, run with read-only access until the publishing job, verify extracted and installed distributions, and publish SHA-256 checksums. Checksums establish file equality with the published list. |
+
+## Operating considerations
+
+- Monitor directories and import telemetry only with appropriate authorization. Use synthetic or sanitized inputs for demonstrations and bug reports.
+- Preserve trustworthy, access-controlled baselines and retain separate scan reports when recording a series of observations. File names and hashes can be sensitive even when file contents are absent.
+- Process telemetry in a restricted workspace with sufficient disk capacity. The lab is intended for bounded, local inputs and does not provide isolation or quotas for hostile datasets.
+- Review detection findings together with identity, endpoint, process and deployment records before attributing activity to an actor or taking containment action.
+- Validate Splunk search and dashboard configuration in an authorized test instance. The local test suite does not exercise a production Splunk environment.
+
+The automated checks and synthetic evaluation documented in [VALIDATION.md](VALIDATION.md) provide repeatable evidence for the intended lab scenarios. They are a point-in-time review of repository behaviour, and additional use cases such as persistent service hosting, multi-user access or remote live log collection require their own review.
+
+The repository controls follow the maintainer's existing [ARCES publication review](https://github.com/RipLiquid/ARCES/blob/main/docs/SECURITY_REVIEW.md) and [CloudOps security review](https://github.com/RipLiquid/CloudOps/blob/main/docs/SECURITY_REVIEW.md).

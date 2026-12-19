@@ -1,13 +1,20 @@
 """Run an isolated authentication and file-integrity investigation demo."""
 
 import argparse
+import json
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 
-from generate_logs import generate_logs
-from integrity_checker import create_baseline, scan_integrity
+if __package__:
+    from .generate_logs import generate_logs
+    from .init_db import build_database
+    from .integrity_checker import create_baseline, scan_integrity
+    from .run_detections import print_report, run_detections
+else:
+    from generate_logs import generate_logs
+    from init_db import build_database
+    from integrity_checker import create_baseline, scan_integrity
+    from run_detections import print_report, run_detections
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,19 +60,10 @@ def run_demo(output_dir=DEFAULT_OUTPUT):
         database = workspace / "authwatch.db"
         findings = workspace / "findings.json"
         generate_logs(output=auth_csv)
-        sys.stdout.flush()
-
-        subprocess.run(
-            [sys.executable, str(ROOT / "src" / "init_db.py"),
-             "--auth-csv", str(auth_csv), "--database", str(database),
-             "--integrity-events", str(integrity_events)],
-            check=True,
-        )
-        subprocess.run(
-            [sys.executable, str(ROOT / "src" / "run_detections.py"),
-             "--database", str(database), "--output", str(findings)],
-            check=True,
-        )
+        build_database(auth_csv=auth_csv, database=database, integrity_events=integrity_events)
+        report = run_detections(database)
+        findings.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print_report(report)
 
         for artifact in (auth_csv, database, integrity_events, findings):
             artifact.replace(output_dir / artifact.name)
@@ -77,10 +75,11 @@ def run_demo(output_dir=DEFAULT_OUTPUT):
     return output_dir / "findings.json"
 
 
-def main():
+def main(argv=None, *, cwd_defaults=False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
+    default_output = Path.cwd() / "data" / "integrity_demo" if cwd_defaults else DEFAULT_OUTPUT
+    parser.add_argument("--output-dir", type=Path, default=default_output)
+    args = parser.parse_args(argv)
     run_demo(args.output_dir)
 
 

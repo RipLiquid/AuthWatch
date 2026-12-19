@@ -14,10 +14,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Test AuthWatch
+    name: Test Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
 
     strategy:
       matrix:
@@ -29,15 +34,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Display Python version
         run: python --version
+
+      - name: Compile Python source
+        run: python -m compileall -q src tests
 
       - name: Generate authentication logs
         run: python src/generate_logs.py
@@ -53,3 +63,70 @@ jobs:
 
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
+
+      - name: Evaluate synthetic detection scenarios
+        run: python src/evaluation.py --seeds 42 43 44 --output data/evaluation.json
+
+      - name: Upload synthetic verification results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verification-${{ matrix.os }}-python-${{ matrix.python-version }}
+          path: |
+            data/integrity_demo/findings.json
+            data/evaluation.json
+          if-no-files-found: error
+          retention-days: 14
+
+  package:
+    name: Build and test installed distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+
+      - name: Build wheel and source distribution
+        run: |
+          python -m pip install build==1.6.1
+          python -m build
+
+      - name: Test installed wheel and sdist outside the checkout
+        run: |
+          for artifact in "$GITHUB_WORKSPACE"/dist/*.whl "$GITHUB_WORKSPACE"/dist/*.tar.gz; do
+            check=$(mktemp -d)
+            python -m venv "$check/venv"
+            "$check/venv/bin/python" -m pip install --no-deps "$artifact"
+            (cd "$check" && "$check/venv/bin/python" "$GITHUB_WORKSPACE/tests/test_package.py")
+          done
+
+  secret-scan:
+    name: Scan source and Git history for secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository and history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache: false
+
+      - name: Install pinned Gitleaks and scan with redacted output
+        env:
+          GOBIN: ${{ runner.temp }}
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$GOBIN/gitleaks" dir --redact=100 --no-banner .
+          "$GOBIN/gitleaks" git --redact=100 --no-banner .
