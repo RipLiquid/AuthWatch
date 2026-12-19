@@ -1,0 +1,405 @@
+"use strict";
+
+const data = window.AUTHWATCH_DATA;
+const byId = (id) => document.getElementById(id);
+const formatNumber = (value) => new Intl.NumberFormat("en-CA").format(value);
+const sourceNames = {
+  authentication: "Authentication",
+  file_integrity: "File integrity",
+  correlation: "Correlation",
+};
+const ruleNames = {
+  "AUTH-001": "Repeated login failures",
+  "AUTH-002": "Credential stuffing",
+  "AUTH-003": "Possible account compromise",
+  "FIM-001": "File integrity change",
+  "CORR-001": "Authentication + file integrity",
+};
+const severityOrder = {critical: 0, high: 1, medium: 2, low: 3};
+const PAGE_SIZE = 12;
+let selectedId = null;
+let eventPage = 0;
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function setText(id, value) {
+  byId(id).textContent = value;
+}
+
+function titleCase(value) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function displayDate(date) {
+  return new Intl.DateTimeFormat("en-CA", {
+    month: "short", day: "numeric", timeZone: "UTC",
+  }).format(new Date(date.slice(0, 10) + "T00:00:00Z"));
+}
+
+function badge(value, label) {
+  return node("span", "badge " + value.toLowerCase(), label || titleCase(value));
+}
+
+function renderOverview() {
+  const overview = data.overview;
+  const date = data.dataset;
+  const year = date.end.slice(0, 4);
+  setText("date-range", displayDate(date.start) + " – " + displayDate(date.end) + ", " + year);
+  setText("metric-auth", formatNumber(overview.authentication_events));
+  setText("metric-auth-note", formatNumber(overview.successful) + " successful sign-ins");
+  setText("metric-failed", formatNumber(overview.failed));
+  setText("metric-failed-note", (100 * overview.failed / overview.authentication_events).toFixed(2) + "% of authentication events");
+  setText("metric-findings", formatNumber(overview.findings));
+  const high = data.findings.filter((item) => ["high", "critical"].includes(item.severity)).length;
+  setText("metric-findings-note", formatNumber(high) + " high or critical severity");
+  if (high > 0) byId("metric-findings-note").classList.add("emphasis");
+  setText("metric-integrity", formatNumber(overview.integrity_events));
+  setText("metric-integrity-note", formatNumber(overview.hosts) + " monitored synthetic host" + (overview.hosts === 1 ? "" : "s"));
+
+  const body = byId("daily-data");
+  for (const day of overview.daily) {
+    const row = node("tr");
+    for (const value of [day.date, formatNumber(day.successful), formatNumber(day.failed),
+      formatNumber(day.successful + day.failed)]) row.append(node("td", "", value));
+    body.append(row);
+  }
+  renderChart("failed");
+
+  const sources = byId("failure-sources");
+  const maximum = overview.failure_sources[0]?.failed || 1;
+  for (const source of overview.failure_sources) {
+    const row = node("div", "source-row");
+    const track = node("div", "source-track");
+    const fill = node("div", "source-fill");
+    fill.style.setProperty("--source-width", (source.failed / maximum * 100) + "%");
+    track.setAttribute("aria-hidden", "true");
+    track.append(fill);
+    row.append(node("span", "ip", source.source_ip), track, node("span", "source-count", formatNumber(source.failed)));
+    sources.append(row);
+  }
+}
+
+function renderChart(mode) {
+  const daily = data.overview.daily;
+  const values = daily.map((day) => mode === "failed" ? day.failed : day.failed + day.successful);
+  const rawStep = Math.max(...values, 1) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1, 2, 2.5, 5, 10].find((value) => value * magnitude >= rawStep) * magnitude;
+  const maximum = step * 4;
+  const chart = byId("trend-chart");
+  const y = node("div", "chart-y");
+  const grid = node("div", "chart-grid");
+  const bars = node("div", "chart-bars");
+  const x = node("div", "chart-x");
+  for (let index = 0; index <= 4; index += 1) {
+    const top = (100 - index * 25) + "%";
+    const label = node("span", "", formatNumber(index * step));
+    label.style.top = top;
+    y.append(label);
+    const line = node("div", "chart-line");
+    line.style.top = top;
+    grid.append(line);
+  }
+  values.forEach((value, index) => {
+    const bar = node("div", "chart-bar");
+    bar.style.setProperty("--bar-height", (value / maximum * 100) + "%");
+    bar.title = daily[index].date + ": " + formatNumber(value);
+    bars.append(bar);
+    if (index === 0 || index === daily.length - 1 || index % Math.max(4, Math.floor(daily.length / 4)) === 0) {
+      const label = node("span", "", displayDate(daily[index].date));
+      label.style.left = ((index + .5) / daily.length * 100) + "%";
+      x.append(label);
+    }
+  });
+  grid.append(bars);
+  chart.replaceChildren(y, grid, x);
+  chart.setAttribute("aria-label", "Daily " + (mode === "failed" ? "failed sign-ins" : "authentication activity")
+    + ". Daily counts are available in the data table.");
+  setText("chart-key-label", mode === "failed" ? "Failed sign-ins" : "All authentication events");
+  byId("chart-failed").setAttribute("aria-pressed", String(mode === "failed"));
+  byId("chart-total").setAttribute("aria-pressed", String(mode === "total"));
+}
+
+function fillFilter(id, values, label) {
+  const select = byId(id);
+  for (const value of values) {
+    const option = node("option", "", label(value));
+    option.value = value;
+    select.append(option);
+  }
+}
+
+function findingSubject(finding) {
+  const evidence = finding.evidence;
+  if (evidence.path) return (evidence.change_type || "Change") + " · " + evidence.path;
+  if (evidence.username) return evidence.username + " · " + evidence.source_ip;
+  if (evidence.targeted_accounts !== undefined) return evidence.targeted_accounts + " accounts · " + evidence.source_ip;
+  return finding.host;
+}
+
+function orderedFindings() {
+  return [...data.findings].sort((left, right) =>
+    (severityOrder[left.severity] - severityOrder[right.severity]) ||
+    right.timestamp.localeCompare(left.timestamp) || left.rule_id.localeCompare(right.rule_id) ||
+    left.finding_id.localeCompare(right.finding_id));
+}
+
+function resetFilters() {
+  for (const id of ["severity-filter", "source-filter", "rule-filter"]) byId(id).value = "";
+}
+
+function selectFinding(id) {
+  selectedId = id;
+  for (const row of byId("finding-list").querySelectorAll(".finding-row")) {
+    row.setAttribute("aria-pressed", String(row.dataset.findingId === id));
+  }
+  renderDetail(data.findings.find((item) => item.finding_id === id));
+}
+
+function renderFindings() {
+  const severity = byId("severity-filter").value;
+  const source = byId("source-filter").value;
+  const rule = byId("rule-filter").value;
+  const findings = orderedFindings().filter((item) =>
+    (!severity || item.severity === severity) && (!source || item.source === source) &&
+    (!rule || item.rule_id === rule));
+  setText("finding-count", formatNumber(findings.length) + " of " + formatNumber(data.findings.length) + " findings");
+  const list = byId("finding-list");
+  list.replaceChildren();
+  if (!findings.length) {
+    list.append(node("p", "empty-state", "No findings match these filters."));
+    selectedId = null;
+    renderDetail(null);
+    return;
+  }
+  if (!findings.some((item) => item.finding_id === selectedId)) selectedId = findings[0].finding_id;
+  for (const finding of findings) {
+    const row = node("button", "finding-row");
+    row.type = "button";
+    row.dataset.findingId = finding.finding_id;
+    row.setAttribute("aria-pressed", String(finding.finding_id === selectedId));
+    row.setAttribute("aria-controls", "detail-content");
+    const indicator = node("span", "finding-indicator " + finding.severity);
+    indicator.setAttribute("aria-hidden", "true");
+    const main = node("span", "finding-main");
+    main.append(node("span", "finding-title", ruleNames[finding.rule_id] || finding.rule_id),
+      node("span", "finding-meta", findingSubject(finding)));
+    const aside = node("span", "finding-side");
+    aside.append(badge(finding.severity), node("span", "finding-time", finding.timestamp.slice(5, 16)));
+    row.append(indicator, main, aside);
+    row.addEventListener("click", () => selectFinding(finding.finding_id));
+    list.append(row);
+  }
+  renderDetail(findings.find((item) => item.finding_id === selectedId));
+}
+
+function description(finding) {
+  const evidence = finding.evidence;
+  if (finding.rule_id === "AUTH-001") {
+    return formatNumber(evidence.failed_attempts) + " failed sign-ins to " + evidence.username + " from " + evidence.source_ip + " met the repeated failure rule.";
+  }
+  if (finding.rule_id === "AUTH-002") {
+    return evidence.source_ip + " failed against " + formatNumber(evidence.targeted_accounts) + " distinct accounts in the detection window.";
+  }
+  if (finding.rule_id === "AUTH-003") {
+    return "A success for " + evidence.username + " from " + evidence.source_ip + " followed at least " + formatNumber(evidence.failed_attempts) + " failures in the qualifying sequence.";
+  }
+  if (finding.rule_id === "FIM-001") {
+    return "A baseline comparison observed a " + evidence.change_type.toLowerCase() + " file on " + finding.host + ". Compare the saved and current digests.";
+  }
+  if (finding.rule_id === "CORR-001") {
+    return "A file integrity difference was observed " + formatNumber(evidence.elapsed_seconds) + " seconds after a suspicious successful login on the same host.";
+  }
+  return sourceNames[finding.source] + " finding.";
+}
+
+function evidencePair(grid, label, value, wide = false) {
+  if (value === undefined) return;
+  const item = node("div", wide ? "wide" : "");
+  const representation = value === null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  item.append(node("dt", "", label), node("dd", "", representation));
+  grid.append(item);
+}
+
+function linkFinding(content, id, label) {
+  const linked = data.findings.find((item) => item.finding_id === id);
+  if (!linked) return;
+  const button = node("button", "", label + " · " + linked.rule_id);
+  button.type = "button";
+  button.addEventListener("click", () => {
+    resetFilters();
+    selectedId = linked.finding_id;
+    renderFindings();
+    const row = [...byId("finding-list").children].find((item) => item.dataset.findingId === selectedId);
+    if (row) row.focus();
+  });
+  content.append(button);
+}
+
+function relatedEvents(finding) {
+  const linked = [finding.finding_id, finding.evidence.authentication_finding_id, finding.evidence.integrity_finding_id];
+  const evidenceTime = finding.evidence.successful_login;
+  return data.events.filter((event) => {
+    if (!event.finding_ids.some((id) => linked.includes(id))) return false;
+    return finding.source !== "correlation" || event.kind === "file_integrity" ||
+      !evidenceTime || event.timestamp <= evidenceTime;
+  });
+}
+
+function eventDescription(event) {
+  if (event.kind === "file_integrity") return event.change_type + " · " + event.path;
+  return titleCase(event.status) + " · " + event.username + " · " + event.source_ip;
+}
+
+function renderDetail(finding) {
+  const content = byId("detail-content");
+  content.replaceChildren();
+  if (!finding) {
+    content.append(node("p", "empty-state", "Select a finding to inspect its evidence."));
+    return;
+  }
+  const evidence = finding.evidence;
+  const eyebrow = node("div", "detail-eyebrow");
+  eyebrow.append(node("span", "", finding.rule_id), badge(finding.severity), node("span", "", sourceNames[finding.source]));
+  content.append(eyebrow, node("h3", "detail-title", ruleNames[finding.rule_id] || finding.rule_id),
+    node("p", "detail-summary", finding.timestamp + " UTC · " + finding.host),
+    node("p", "detail-description", description(finding)));
+  const grid = node("dl", "evidence-grid");
+  evidencePair(grid, "Host", finding.host);
+  evidencePair(grid, "Source IP", evidence.source_ip);
+  evidencePair(grid, "Account", evidence.username);
+  evidencePair(grid, "Failed attempts", evidence.failed_attempts);
+  evidencePair(grid, "Targeted accounts", evidence.targeted_accounts);
+  evidencePair(grid, "First failure (UTC)", evidence.first_failure);
+  evidencePair(grid, "Last failure (UTC)", evidence.last_failure);
+  evidencePair(grid, "Successful login (UTC)", evidence.successful_login);
+  evidencePair(grid, "Window start", evidence.window_start || evidence.hour_bucket);
+  evidencePair(grid, "Window end", evidence.window_end);
+  evidencePair(grid, "Window (minutes)", evidence.window_minutes);
+  evidencePair(grid, "Rule threshold", evidence.threshold);
+  evidencePair(grid, "Episode start", evidence.episode_start);
+  evidencePair(grid, "Episode end", evidence.episode_end);
+  if (Array.isArray(evidence.successful_logins) && evidence.successful_logins.length > 1) {
+    evidencePair(grid, "Qualifying successes", evidence.successful_logins, true);
+  }
+  evidencePair(grid, "File observation (UTC)", evidence.file_change_observed_at);
+  evidencePair(grid, "Elapsed seconds", evidence.elapsed_seconds);
+  evidencePair(grid, "Changed file", evidence.path);
+  evidencePair(grid, "Change type", evidence.change_type);
+  evidencePair(grid, "Previous SHA-256", evidence.previous_sha256, true);
+  evidencePair(grid, "Current SHA-256", evidence.current_sha256, true);
+  content.append(grid);
+  if (finding.source === "correlation") {
+    content.append(node("h4", "detail-subheading", "Related findings"));
+    const links = node("div", "link-findings");
+    linkFinding(links, evidence.authentication_finding_id, "Suspicious login");
+    linkFinding(links, evidence.integrity_finding_id, "File change");
+    content.append(links);
+  }
+  const events = relatedEvents(finding);
+  content.append(node("h4", "detail-subheading", "Investigation timeline · " + formatNumber(events.length) + " events"));
+  if (events.length) {
+    const timeline = node("ol", "timeline");
+    for (const event of events) {
+      const item = node("li", "timeline-entry");
+      const dot = node("span", "timeline-dot " + (event.status || event.kind));
+      dot.setAttribute("aria-hidden", "true");
+      const detail = node("div");
+      detail.append(node("div", "timeline-time", event.timestamp + " UTC"),
+        node("div", "timeline-description", eventDescription(event)));
+      item.append(dot, detail);
+      timeline.append(item);
+    }
+    content.append(timeline);
+  } else {
+    content.append(node("p", "empty-state", "No matching source events are bundled for this finding."));
+  }
+  if (finding.source === "correlation") {
+    content.append(node("p", "detail-note", evidence.interpretation ||
+      "The scan timestamp does not establish when the change occurred or its cause."));
+  } else if (finding.source === "file_integrity") {
+    content.append(node("p", "detail-note", "The timestamp records when the scan observed the difference."));
+  }
+}
+
+function renderEvents() {
+  const search = byId("event-search").value.trim().toLowerCase();
+  const source = byId("event-source").value;
+  const events = [...data.events].reverse().filter((event) =>
+    (!source || event.kind === source) && (!search || [
+      event.timestamp, event.username, event.source_ip, event.host, event.path, event.change_type, event.status,
+    ].filter(Boolean).join(" ").toLowerCase().includes(search)));
+  const maximumPage = Math.max(0, Math.ceil(events.length / PAGE_SIZE) - 1);
+  eventPage = Math.min(eventPage, maximumPage);
+  const offset = eventPage * PAGE_SIZE;
+  const page = events.slice(offset, offset + PAGE_SIZE);
+  const body = byId("event-rows");
+  body.replaceChildren();
+  for (const event of page) {
+    const row = node("tr");
+    const eventCell = node("td");
+    eventCell.append(badge(event.status || "file_integrity", event.status ? titleCase(event.status) : event.change_type));
+    const hash = event.current_sha256 || event.previous_sha256;
+    row.append(
+      node("td", "", event.timestamp), eventCell,
+      node("td", "", event.username || event.path), node("td", "", event.host),
+      node("td", "", event.source_ip || (hash ? "SHA-256 " + hash.slice(0, 12) + "…" : "Baseline scan")),
+    );
+    body.append(row);
+  }
+  if (!page.length) {
+    const row = node("tr");
+    const cell = node("td", "empty-state", "No matching events.");
+    cell.colSpan = 5;
+    row.append(cell);
+    body.append(row);
+  }
+  setText("event-count", events.length
+    ? (offset + 1) + "–" + (offset + page.length) + " of " + formatNumber(events.length) + " matching events"
+    : "0 matching events");
+  byId("previous-events").disabled = eventPage === 0;
+  byId("next-events").disabled = eventPage >= maximumPage;
+}
+
+function initialize() {
+  if (!data || data.schema_version !== 1 || !Array.isArray(data.findings) || !Array.isArray(data.events)) {
+    byId("load-error").hidden = false;
+    return;
+  }
+  renderOverview();
+  fillFilter("severity-filter", Object.keys(severityOrder).filter((severity) =>
+    data.findings.some((finding) => finding.severity === severity)), titleCase);
+  fillFilter("source-filter", [...new Set(data.findings.map((finding) => finding.source))], (value) => sourceNames[value]);
+  fillFilter("rule-filter", [...new Set(data.findings.map((finding) => finding.rule_id))].sort(), (value) => value);
+  selectedId = orderedFindings().find((finding) => finding.source === "correlation")?.finding_id || null;
+  renderFindings();
+  renderEvents();
+  byId("chart-failed").addEventListener("click", () => renderChart("failed"));
+  byId("chart-total").addEventListener("click", () => renderChart("total"));
+  for (const id of ["severity-filter", "source-filter", "rule-filter"]) {
+    byId(id).addEventListener("change", renderFindings);
+  }
+  byId("reset-filters").addEventListener("click", () => { resetFilters(); renderFindings(); });
+  byId("event-search").addEventListener("input", () => { eventPage = 0; renderEvents(); });
+  byId("event-source").addEventListener("change", () => { eventPage = 0; renderEvents(); });
+  byId("previous-events").addEventListener("click", () => { eventPage -= 1; renderEvents(); });
+  byId("next-events").addEventListener("click", () => { eventPage += 1; renderEvents(); });
+  function updateNavigation() {
+    const active = location.hash || "#overview";
+    for (const link of document.querySelectorAll(".nav-link")) {
+      const selected = link.getAttribute("href") === active;
+      link.classList.toggle("active", selected);
+      if (selected) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+  updateNavigation();
+  window.addEventListener("hashchange", updateNavigation);
+}
+
+initialize();
