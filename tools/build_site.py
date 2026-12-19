@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "dist"
+DEFAULT_OUTPUT = ROOT / "site-dist"
 AUTH_FIELDS = (
     "timestamp", "username", "source_ip", "country", "event_type",
     "status", "device", "attack_type", "host",

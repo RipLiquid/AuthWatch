@@ -35,10 +35,22 @@ sha256sum --check SHA256SUMS
 On PowerShell, calculate a file's SHA-256 for comparison:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\authwatch-1.1.0-py3-none-any.whl
+Get-FileHash -Algorithm SHA256 .\authwatch-1.2.0-py3-none-any.whl
 ```
 
-Install the wheel with `python -m pip install ./authwatch-1.1.0-py3-none-any.whl` in a fresh virtual environment. From a separate working directory, run `authwatch --version`, `authwatch demo`, and `python -m authwatch evaluate --seeds 42 --output data/evaluation.json`. The installed command writes generated data relative to the working directory. Source scripts keep the repository-relative defaults.
+Install the v1.2 wheel with `python -m pip install ./authwatch-1.2.0-py3-none-any.whl` in a fresh virtual environment. From a separate working directory, run `authwatch --version`, `authwatch demo`, and `python -m authwatch evaluate --seeds 42 --output data/evaluation.json`. The installed command writes generated data relative to the working directory. Source scripts keep the repository-relative defaults.
+
+## SOC Explorer verification
+
+The [SOC Explorer](https://ripliquid.github.io/AuthWatch/) is a static synthetic-data dashboard. Use the repository checkout, extracted source ZIP, or sdist to test and build a local copy:
+
+```bash
+python -m unittest discover -s tests -p test_site.py -v
+node --check web/app.js
+python tools/build_site.py
+```
+
+Open `site-dist/index.html` in a browser. The site tests build in a temporary directory, compare displayed totals and evidence with the complete synthetic downloads, verify the publication allowlist and SHA-256 manifest, and confirm repeatable builds. The Pages workflow performs the JavaScript syntax check and publishes only the generated static artifact. See the [Explorer guide](explorer.md) for local investigation and publication details.
 
 ## Continuous integration evidence
 

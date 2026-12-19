@@ -10,13 +10,13 @@ From the repository root with Python on your PATH:
 python tools/build_site.py
 ```
 
-Open `dist/index.html` directly in a modern browser. To preview over HTTP, run:
+Open `site-dist/index.html` directly in a modern browser. To preview over HTTP, run:
 
 ```bash
-python -m http.server 8000 --bind 127.0.0.1 --directory dist
+python -m http.server 8000 --bind 127.0.0.1 --directory site-dist
 ```
 
-Then visit `http://127.0.0.1:8000/`. Keep the entire generated `dist/` directory together. A build destination can also be selected with `--output PATH`. The builder refuses to write into a directory containing unrelated files.
+Then visit `http://127.0.0.1:8000/`. Keep the entire generated `site-dist/` directory together. A build destination can also be selected with `--output PATH`. The builder refuses to write into a directory containing unrelated files.
 
 ## Investigate
 
@@ -33,7 +33,7 @@ The builder invokes the integrated synthetic demo in an isolated temporary direc
 
 The browser works without third-party scripts, styles, fonts, services or telemetry. A restrictive Content Security Policy allows only the bundled scripts and styles and prohibits network connections. The manifest records SHA-256 checksums of the public files for reproducibility.
 
-To publish on GitHub Pages, configure **Settings → Pages → Build and deployment → Source → GitHub Actions** once. The Pages workflow builds and validates the site from reviewed main, then uploads only `dist/`. It can also be dispatched manually from main. On another static host, publish only the generated directory and use HTTPS.
+To publish on GitHub Pages, configure **Settings → Pages → Build and deployment → Source → GitHub Actions** once. The Pages workflow builds and validates the site from reviewed main, then uploads only `site-dist/`. It can also be dispatched manually from main. On another static host, publish only the generated directory and use HTTPS.
 
 ## Verification
 

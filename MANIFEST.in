@@ -5,4 +5,6 @@ recursive-include docs *.md *.json
 recursive-include images *.png
 recursive-include sql *.sql
 recursive-include tests *.py
+recursive-include tools *.py
+recursive-include web *.html *.css *.js
 global-exclude *.py[cod]
