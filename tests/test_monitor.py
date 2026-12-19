@@ -1,4 +1,6 @@
 import json
+import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +51,8 @@ class TestMonitor(unittest.TestCase):
                 self.scan(1)
         state = json.loads((self.output / "monitor-state.json").read_text(encoding="utf-8"))
         pending_id = state["pending"]["events"][0]["event_id"]
+        with self.assertRaisesRegex(ValueError, "same database"):
+            monitor_once(self.monitored, self.baseline, self.output, observed_at="2026-08-12 02:02:00")
         self.assertEqual(self.scan(2)["events"], [])
         report = run_detections(self.database)
         self.assertEqual(report["total_integrity_events"], 1)
@@ -69,6 +73,28 @@ class TestMonitor(unittest.TestCase):
             monitor_once(self.monitored, self.baseline, self.monitored / "output")
         with self.assertRaises(ValueError):
             monitor_once(self.monitored, self.baseline, self.output, database=self.monitored / "data.db")
+
+    def test_rejects_hardlinked_lock_and_database_without_mutating_monitored_files(self):
+        sentinel = self.monitored / "sentinel"
+        sentinel.write_bytes(b"")
+        db = self.monitored / "sentinel.db"
+        with sqlite3.connect(db) as connection:
+            connection.execute("CREATE TABLE sample (value TEXT)")
+        connection.close()
+        self.output.mkdir()
+        try:
+            os.link(sentinel, self.output / "monitor.lock")
+            os.link(db, self.database)
+        except OSError:
+            self.skipTest("Hard links are unavailable")
+        before = db.read_bytes()
+        with self.assertRaisesRegex(ValueError, "separate regular files"):
+            monitor_once(self.monitored, self.baseline, self.output)
+        self.assertEqual(sentinel.read_bytes(), b"")
+        (self.output / "monitor.lock").unlink()
+        with self.assertRaisesRegex(ValueError, "separate regular files"):
+            self.scan(1)
+        self.assertEqual(db.read_bytes(), before)
 
 
 if __name__ == "__main__":

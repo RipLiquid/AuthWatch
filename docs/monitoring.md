@@ -19,7 +19,7 @@ Each successful scan creates a sequential `scan-000001.jsonl` file in the output
 
 The monitor stores local state in `monitor-state.json`. An unchanged difference from the baseline is reported once, even across monitor restarts. If a difference changes again, or the file returns to its baseline state and the difference later recurs, a new observation is emitted. Refreshing the trusted baseline explicitly also resets the difference history used for suppression.
 
-The monitor uses an operating-system lock to serialize state updates. A pending observation is saved before export and import, and can be retried safely by running the same command after resolving an error. Retain the state with the associated event files, and use a separate output directory when monitoring a different baseline or root.
+The monitor uses an operating-system lock to serialize state updates and rejects hard-linked or symbolic-link state and database files. A pending observation is saved before export and import, and can be retried safely by running the same command with the same database option after resolving an error. Retain the state with the associated event files, and use a separate output directory when monitoring a different baseline or root.
 
 ## Scope
 

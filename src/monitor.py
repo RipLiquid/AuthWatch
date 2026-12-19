@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import stat
 import sys
 import tempfile
 import time
@@ -14,10 +15,10 @@ from pathlib import Path
 
 if __package__:
     from .init_db import build_database, validate_integrity_event
-    from .integrity_checker import scan_integrity, _artifact_path, _root_path, _write_atomic
+    from .integrity_checker import scan_integrity, _artifact_path, _regular_stat, _root_path, _write_atomic
 else:
     from init_db import build_database, validate_integrity_event
-    from integrity_checker import scan_integrity, _artifact_path, _root_path, _write_atomic
+    from integrity_checker import scan_integrity, _artifact_path, _regular_stat, _root_path, _write_atomic
 
 
 STATE_VERSION = 1
@@ -25,13 +26,31 @@ STATE_NAME = "monitor-state.json"
 LOCK_NAME = "monitor.lock"
 
 
+def unlinked_regular_file(path):
+    info = _regular_stat(path)
+    if info.st_nlink != 1:
+        raise ValueError(f"Monitor artifacts must be separate regular files: {path}")
+    return info
+
+
 @contextmanager
 def monitor_lock(directory):
     """Use an operating-system lock that is released even after interruption."""
-    with (directory / LOCK_NAME).open("a+b") as stream:
-        if stream.tell() == 0:
-            stream.write(b"\0")
-            stream.flush()
+    path = directory / LOCK_NAME
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        unlinked_regular_file(path)
+        descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "r+b") as stream:
+        opened = os.fstat(stream.fileno())
+        current = unlinked_regular_file(path)
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                or (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino)):
+            raise ValueError("Monitor lock path changed during opening")
+        # Locking beyond EOF is supported on Windows and POSIX. Keep the
+        # sentinel empty so acquiring a lock never changes an existing file.
         stream.seek(0)
         try:
             if os.name == "nt":
@@ -60,6 +79,7 @@ def load_state(path, root, baseline):
     if not path.exists():
         return {"version": STATE_VERSION, "root": str(root), "baseline": str(baseline),
                 "baseline_digest": None, "last_changes": {}, "next_scan": 1, "pending": None}
+    unlinked_regular_file(path)
     with path.open(encoding="utf-8") as stream:
         state = json.load(stream)
     if (not isinstance(state, dict) or state.get("version") != STATE_VERSION
@@ -72,7 +92,8 @@ def load_state(path, root, baseline):
     if pending is not None and (not isinstance(pending, dict)
             or type(pending.get("sequence")) is not int
             or pending.get("sequence") != state["next_scan"] - 1
-            or not isinstance(pending.get("events"), list)):
+            or not isinstance(pending.get("events"), list)
+            or "database" not in pending):
         raise ValueError("Invalid pending monitor scan")
     return state
 
@@ -81,6 +102,8 @@ def flush_pending(output_dir, state_path, state, database):
     pending = state["pending"]
     if pending is None:
         return None
+    if pending["database"] != (str(database) if database is not None else None):
+        raise ValueError("Pending scan must be retried with the same database option")
     target = output_dir / f"scan-{pending['sequence']:06d}.jsonl"
     if database is not None and target.resolve() == Path(database).resolve():
         raise ValueError("Database path cannot also be a monitor event export")
@@ -88,6 +111,7 @@ def flush_pending(output_dir, state_path, state, database):
         validate_integrity_event(event)
     content = "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in pending["events"])
     if target.exists():
+        unlinked_regular_file(target)
         if target.read_text(encoding="utf-8") != content:
             raise ValueError(f"Existing scan export differs from pending scan: {target}")
     else:
@@ -114,7 +138,12 @@ def monitor_once(directory, baseline_file, output_dir, *, database=None, observe
     ):
         raise ValueError("Baseline path conflicts with monitor state or event exports")
     if database is not None:
-        database = Path(database).resolve()
+        supplied_database = Path(database)
+        try:
+            unlinked_regular_file(supplied_database)
+        except FileNotFoundError:
+            pass
+        database = supplied_database.resolve()
         if database.is_relative_to(root) or database in (baseline, state_path, output_dir / LOCK_NAME):
             raise ValueError("Database must be outside the monitored directory and separate from monitor state and baseline")
         if database.parent == output_dir and re.fullmatch(r"scan-\d+\.jsonl", database.name):
@@ -142,7 +171,8 @@ def monitor_once(directory, baseline_file, output_dir, *, database=None, observe
         # A failed export or import can be retried without losing the observation.
         sequence = state["next_scan"]
         state.update(baseline_digest=digest, last_changes=current, next_scan=sequence + 1,
-                     pending={"sequence": sequence, "events": events})
+                     pending={"sequence": sequence, "events": events,
+                              "database": str(database) if database is not None else None})
         save_state(state_path, state)
         exported = flush_pending(output_dir, state_path, state, database)
         return {"scan": sequence, "summary": scan["summary"], "events": events, "output": str(exported)}
