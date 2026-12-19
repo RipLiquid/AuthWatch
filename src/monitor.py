@@ -86,8 +86,18 @@ def load_state(path, root, baseline):
             or state.get("root") != str(root) or state.get("baseline") != str(baseline)
             or not isinstance(state.get("last_changes"), dict)
             or type(state.get("next_scan")) is not int or state["next_scan"] < 1
-            or "pending" not in state):
+            or "pending" not in state or "baseline_digest" not in state):
         raise ValueError("Invalid monitor state or output directory belongs to another baseline")
+    baseline_digest = state["baseline_digest"]
+    if baseline_digest is not None and (not isinstance(baseline_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", baseline_digest)):
+        raise ValueError("Invalid monitor baseline digest")
+    for signature in state["last_changes"].values():
+        if (not isinstance(signature, list) or len(signature) != 3
+                or signature[0] not in ("NEW", "MODIFIED", "DELETED")
+                or any(value is not None and (not isinstance(value, str)
+                       or not re.fullmatch(r"[0-9a-f]{64}", value)) for value in signature[1:])):
+            raise ValueError("Invalid monitor change state")
     pending = state["pending"]
     if pending is not None and (not isinstance(pending, dict)
             or type(pending.get("sequence")) is not int

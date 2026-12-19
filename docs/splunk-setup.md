@@ -2,7 +2,7 @@
 
 ## Authentication events
 
-Generate the CSV from the repository root with `python src/generate_logs.py`, or generate both streams with `python src/demo_integrated.py`.
+Generate the CSV from the repository root with `python src/generate_logs.py`, or generate both streams with `python src/demo_integrated.py`. Run `python src/demo_integrated.py --advanced` to include the four advanced authentication scenarios and exercise the additional dashboard searches.
 
 1. Import `data/authentication_logs.csv` (or `data/integrity_demo/authentication_logs.csv`) into the `authwatch` index using the `authwatch:authentication` sourcetype.
 2. Set the CSV `timestamp` column as Splunk's `_time` field. Interpret the timestamp format `%Y-%m-%d %H:%M:%S` in UTC. Set the Splunk user preference timezone to UTC for consistent displayed times and rolling-window comparisons.
@@ -20,17 +20,21 @@ The integrated demo writes `data/integrity_demo/integrity_events.jsonl`, with on
 3. Extract the payload's `host` into `authwatch_host` explicitly, as shown in the example, to avoid accidentally using the ingestion host.
 4. Confirm extraction of `event_id`, `path`, `change_type`, `previous_sha256`, and `current_sha256`.
 
-For the synthetic demo, both monitored-host fields must equal `auth-server-01`.
+For the synthetic compromise and file integrity correlation, both monitored-host fields must equal `auth-server-01`. The advanced authentication examples use the separate host `auth-advanced-01`.
 
 ## Saved searches and dashboard tables
 
 For the included demo, select an absolute time range that covers August 1 through August 20, 2026 (UTC). The relevant correlation occurs on August 12. Create the following saved searches in Splunk or use the SPL for Dashboard Studio tables.
 
-The [integrated Dashboard Studio JSON](authwatch-integrated-dashboard.json) contains an authentication summary, integrity change counts, three authentication investigations, a file observation table, and the correlation table. Create a Dashboard Studio dashboard, open its source-code editor, replace the definition with the contents of that file, and save. Select an appropriate time range for the imported events. The definition follows the [Dashboard Studio source format](https://help.splunk.com/en/splunk-enterprise/create-dashboards-and-reports/dashboard-studio/10.6/source-code-editor/what-is-a-dashboard-definition). The dashboard and SPL examples require validation in Splunk; the integrated demo and automated tests exercise the local SQLite/Python pipeline.
+The [integrated Dashboard Studio JSON](authwatch-integrated-dashboard.json) includes authentication and integrity summaries, seven authentication investigations, a file observation table, and the correlation table. The two advanced baseline searches are intentionally scoped to `auth-advanced-01` for a bounded Splunk lab. Create a Dashboard Studio dashboard, open its source-code editor, replace the definition with the contents of that file, and save. Select an appropriate time range for the imported events. The definition follows the [Dashboard Studio source format](https://help.splunk.com/en/splunk-enterprise/create-dashboards-and-reports/dashboard-studio/10.6/source-code-editor/what-is-a-dashboard-definition). The dashboard and SPL examples require validation in Splunk; the integrated demo and automated tests exercise the local SQLite/Python pipeline.
 
 - [Brute-force activity](detections/brute-force.md)
 - [Multi-account failures](detections/credential-stuffing.md)
 - [Possible account compromise](detections/possible-account-compromise.md)
+- [Suspected password spraying](detections/password-spraying.md)
+- [Possible distributed guessing](detections/distributed-guessing.md)
+- [Unusual login country](detections/unusual-login-country.md)
+- [Unfamiliar reported device](detections/unfamiliar-device.md)
 - File integrity observations, using the SPL below
 - [Authentication and file integrity correlation](detections/authentication-file-integrity-correlation.md)
 

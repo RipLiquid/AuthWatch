@@ -74,6 +74,18 @@ class TestMonitor(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor_once(self.monitored, self.baseline, self.output, database=self.monitored / "data.db")
 
+    def test_corrupted_state_is_rejected_without_losing_prior_exports(self):
+        self.file.write_bytes(b"changed")
+        first = self.scan(1)
+        state_path = self.output / "monitor-state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state.pop("baseline_digest")
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid monitor state"):
+            self.scan(2)
+        self.assertTrue(Path(first["output"]).is_file())
+        self.assertEqual(run_detections(self.database)["total_integrity_events"], 1)
+
     def test_rejects_hardlinked_lock_and_database_without_mutating_monitored_files(self):
         sentinel = self.monitored / "sentinel"
         sentinel.write_bytes(b"")

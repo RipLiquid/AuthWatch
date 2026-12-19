@@ -72,6 +72,34 @@
       "dataSources": {
         "primary": "ds_correlation"
       }
+    },
+    "viz_spray": {
+      "type": "splunk.table",
+      "title": "AUTH-004 • Suspected password spraying",
+      "dataSources": {
+        "primary": "ds_spray"
+      }
+    },
+    "viz_distributed": {
+      "type": "splunk.table",
+      "title": "AUTH-005 • Possible distributed guessing",
+      "dataSources": {
+        "primary": "ds_distributed"
+      }
+    },
+    "viz_country": {
+      "type": "splunk.table",
+      "title": "AUTH-006 • Unusual country (advanced lab host)",
+      "dataSources": {
+        "primary": "ds_country"
+      }
+    },
+    "viz_device": {
+      "type": "splunk.table",
+      "title": "AUTH-007 • Unfamiliar device (advanced lab host)",
+      "dataSources": {
+        "primary": "ds_device"
+      }
     }
   },
   "dataSources": {
@@ -123,6 +151,34 @@
       "options": {
         "query": "index=authwatch sourcetype=\"authwatch:authentication\" (status=\"failed\" OR status=\"success\")\n| eval authwatch_host=trim(authwatch_host)\n| where isnotnull(authwatch_host) AND len(authwatch_host)>0 AND lower(authwatch_host)!=\"unknown\"\n| stats count AS attempts BY authwatch_host source_ip username _time status\n| eval failure=if(status=\"failed\",json_object(\"time\",_time,\"count\",attempts),null())\n| eventstats values(failure) AS failures BY authwatch_host source_ip username\n| where status=\"success\" AND isnotnull(failures)\n| rename _time AS window_end\n| fields authwatch_host source_ip username window_end failures\n| mvexpand failures\n| eval failure_time=tonumber(json_extract(failures,\"time\")), attempts=tonumber(json_extract(failures,\"count\"))\n| where failure_time>=window_end-1800 AND failure_time<window_end\n| stats sum(attempts) AS failed_attempts min(failure_time) AS first_failure max(failure_time) AS last_failure BY authwatch_host source_ip username window_end\n| where failed_attempts>=5\n| sort 0 authwatch_host source_ip username window_end\n| streamstats current=f window=1 global=f last(window_end) AS preceding_end BY authwatch_host source_ip username\n| eval starts_episode=if(isnull(preceding_end) OR first_failure>preceding_end,1,0)\n| streamstats sum(starts_episode) AS episode BY authwatch_host source_ip username\n| rename window_end AS successful_login\n| fields authwatch_host source_ip username episode successful_login failed_attempts last_failure\n| join type=inner max=0 authwatch_host [\n    search index=authwatch sourcetype=\"authwatch:file_integrity\"\n    | spath input=_raw path=host output=authwatch_host\n    | spath input=_raw\n    | dedup event_id\n    | eval change_time=_time\n    | fields authwatch_host event_id change_time path change_type previous_sha256 current_sha256\n]\n| eval elapsed_seconds=change_time-successful_login\n| where elapsed_seconds>0 AND elapsed_seconds<=1800\n| sort 0 +elapsed_seconds\n| dedup authwatch_host source_ip username episode event_id\n| eval rule_id=\"CORR-001\", severity=\"high\",\n    successful_login=strftime(successful_login,\"%Y-%m-%d %H:%M:%S\"),\n    change_time=strftime(change_time,\"%Y-%m-%d %H:%M:%S\")\n| table rule_id severity authwatch_host username source_ip failed_attempts successful_login change_time elapsed_seconds path change_type previous_sha256 current_sha256\n| sort - change_time"
       }
+    },
+    "ds_spray": {
+      "type": "ds.search",
+      "name": "AUTH-004 • Suspected password spraying",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"failed\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host))\n| where NOT in(lower(trim(source_ip)),\"\",\"unknown\",\"-\",\"n/a\") AND NOT in(lower(trim(username)),\"\",\"unknown\",\"-\",\"n/a\")\n| stats count AS attempts BY authwatch_host source_ip username _time\n| eval failure=json_object(\"time\",_time,\"username\",username,\"count\",attempts)\n| eventstats values(failure) AS failures BY authwatch_host source_ip\n| dedup authwatch_host source_ip _time\n| rename _time AS window_end\n| fields authwatch_host source_ip window_end failures\n| mvexpand failures\n| eval failure_time=tonumber(json_extract(failures,\"time\")), failure_user=json_extract(failures,\"username\"), attempts=tonumber(json_extract(failures,\"count\"))\n| where failure_time>=window_end-1800 AND failure_time<=window_end\n| stats sum(attempts) AS account_attempts min(failure_time) AS first_failure max(failure_time) AS last_failure BY authwatch_host source_ip window_end failure_user\n| stats dc(failure_user) AS targeted_accounts sum(account_attempts) AS failed_attempts max(account_attempts) AS observed_max_attempts_per_account min(first_failure) AS first_failure max(last_failure) AS last_failure BY authwatch_host source_ip window_end\n| where targeted_accounts>=5 AND observed_max_attempts_per_account<=2\n| sort 0 authwatch_host source_ip window_end\n| streamstats current=f window=1 global=f last(window_end) AS preceding_end BY authwatch_host source_ip\n| eval starts_episode=if(isnull(preceding_end) OR first_failure>preceding_end,1,0)\n| streamstats sum(starts_episode) AS episode BY authwatch_host source_ip\n| eventstats min(first_failure) AS episode_start max(window_end) AS episode_end BY authwatch_host source_ip episode\n| sort 0 -targeted_accounts -failed_attempts +window_end\n| dedup authwatch_host source_ip episode\n| eval window_start=window_end-1800, detection_time=strftime(window_end,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host source_ip targeted_accounts failed_attempts observed_max_attempts_per_account window_start window_end episode_start episode_end"
+      }
+    },
+    "ds_distributed": {
+      "type": "ds.search",
+      "name": "AUTH-005 • Possible distributed guessing",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"failed\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host))\n| where NOT in(lower(trim(source_ip)),\"\",\"unknown\",\"-\",\"n/a\") AND NOT in(lower(trim(username)),\"\",\"unknown\",\"-\",\"n/a\")\n| stats count AS attempts BY authwatch_host username source_ip _time\n| eval failure=json_object(\"time\",_time,\"source\",source_ip,\"count\",attempts)\n| eventstats values(failure) AS failures BY authwatch_host username\n| dedup authwatch_host username _time\n| rename _time AS window_end\n| fields authwatch_host username window_end failures\n| mvexpand failures\n| eval failure_time=tonumber(json_extract(failures,\"time\")), failure_source=json_extract(failures,\"source\"), attempts=tonumber(json_extract(failures,\"count\"))\n| where failure_time>=window_end-1800 AND failure_time<=window_end\n| stats sum(attempts) AS failed_attempts dc(failure_source) AS distinct_sources values(failure_source) AS source_ips min(failure_time) AS first_failure max(failure_time) AS last_failure BY authwatch_host username window_end\n| where failed_attempts>=5 AND distinct_sources>=3\n| sort 0 authwatch_host username window_end\n| streamstats current=f window=1 global=f last(window_end) AS preceding_end BY authwatch_host username\n| eval starts_episode=if(isnull(preceding_end) OR first_failure>preceding_end,1,0)\n| streamstats sum(starts_episode) AS episode BY authwatch_host username\n| eventstats min(first_failure) AS episode_start max(window_end) AS episode_end BY authwatch_host username episode\n| sort 0 -distinct_sources -failed_attempts +window_end\n| dedup authwatch_host username episode\n| eval window_start=window_end-1800, detection_time=strftime(window_end,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host username distinct_sources failed_attempts source_ips window_start window_end episode_start episode_end"
+      }
+    },
+    "ds_country": {
+      "type": "ds.search",
+      "name": "AUTH-006 • Unusual country (advanced lab host)",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"success\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host)), country_key=lower(trim(country))\n| where authwatch_host=\"auth-advanced-01\" AND NOT in(country_key,\"\",\"unknown\",\"-\",\"n/a\",\"none\",\"unspecified\",\"unavailable\") AND NOT in(lower(trim(username)),\"\",\"unknown\",\"-\",\"n/a\")\n| fillnull value=\"unknown\" source_ip\n| stats count AS observations values(source_ip) AS source_ips BY authwatch_host username country_key _time\n| eval history_row=json_object(\"time\",_time,\"value\",country_key,\"count\",observations)\n| eventstats values(history_row) AS history BY authwatch_host username\n| eval source_ip=mvindex(source_ips,0)\n| rename _time AS login_time\n| fields authwatch_host username country_key source_ip login_time history\n| mvexpand history\n| eval prior_time=tonumber(json_extract(history,\"time\")), prior_value=json_extract(history,\"value\"), prior_count=tonumber(json_extract(history,\"count\"))\n| where prior_time>=login_time-2592000 AND prior_time<login_time\n| stats sum(prior_count) AS prior_known_successes sum(eval(if(prior_value=country_key,prior_count,0))) AS prior_same_value_successes values(prior_value) AS prior_values max(prior_time) AS last_known_success BY authwatch_host username country_key source_ip login_time\n| where prior_known_successes>=5 AND prior_same_value_successes=0\n| eval baseline_start=login_time-2592000, detection_time=strftime(login_time,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host username source_ip country_key prior_known_successes prior_values last_known_success baseline_start"
+      }
+    },
+    "ds_device": {
+      "type": "ds.search",
+      "name": "AUTH-007 • Unfamiliar device (advanced lab host)",
+      "options": {
+        "query": "index=authwatch sourcetype=\"authwatch:authentication\" status=\"success\"\n| eval authwatch_host=if(isnull(authwatch_host) OR len(trim(authwatch_host))=0,\"(missing host)\",trim(authwatch_host)), device_key=lower(trim(device))\n| where authwatch_host=\"auth-advanced-01\" AND NOT in(device_key,\"\",\"unknown\",\"-\",\"n/a\",\"none\",\"unspecified\",\"unavailable\",\"other\",\"windows\",\"linux\",\"macos\",\"mac os\",\"osx\",\"os x\",\"ios\",\"android\",\"chromeos\",\"chrome os\",\"ubuntu\",\"debian\",\"fedora\",\"red hat\",\"unix\",\"freebsd\",\"darwin\",\"macosx\",\"iphone\",\"ipad\",\"pc\",\"desktop\",\"tablet\",\"mobile\",\"browser\",\"rhel\",\"centos\",\"arch\",\"kali\",\"suse\",\"opensuse\",\"alpine\",\"aix\",\"sunos\")\n| where NOT match(device_key,\"^(os:|((windows|ios|android|macos)[0-9])|((windows|linux|macos|mac os|os x|ios|android|chrome os|chromeos|ubuntu|debian|fedora|red hat|unix|freebsd|darwin|iphone|ipad|rhel|centos|arch|kali|suse|opensuse|alpine|aix|sunos) ))\") AND NOT in(lower(trim(username)),\"\",\"unknown\",\"-\",\"n/a\")\n| fillnull value=\"unknown\" source_ip\n| stats count AS observations values(source_ip) AS source_ips BY authwatch_host username device_key _time\n| eval history_row=json_object(\"time\",_time,\"value\",device_key,\"count\",observations)\n| eventstats values(history_row) AS history BY authwatch_host username\n| eval source_ip=mvindex(source_ips,0)\n| rename _time AS login_time\n| fields authwatch_host username device_key source_ip login_time history\n| mvexpand history\n| eval prior_time=tonumber(json_extract(history,\"time\")), prior_value=json_extract(history,\"value\"), prior_count=tonumber(json_extract(history,\"count\"))\n| where prior_time>=login_time-2592000 AND prior_time<login_time\n| stats sum(prior_count) AS prior_known_successes sum(eval(if(prior_value=device_key,prior_count,0))) AS prior_same_value_successes values(prior_value) AS prior_values max(prior_time) AS last_known_success BY authwatch_host username device_key source_ip login_time\n| where prior_known_successes>=5 AND prior_same_value_successes=0\n| eval baseline_start=login_time-2592000, detection_time=strftime(login_time,\"%Y-%m-%d %H:%M:%S\")\n| table detection_time authwatch_host username source_ip device_key prior_known_successes prior_values last_known_success baseline_start"
+      }
     }
   },
   "layout": {
@@ -134,7 +190,7 @@
         "type": "absolute",
         "options": {
           "width": 1600,
-          "height": 1520,
+          "height": 2160,
           "display": "auto"
         },
         "structure": [
@@ -206,6 +262,46 @@
               "y": 1150,
               "w": 1560,
               "h": 350
+            }
+          },
+          {
+            "item": "viz_spray",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 1520,
+              "w": 770,
+              "h": 300
+            }
+          },
+          {
+            "item": "viz_distributed",
+            "type": "block",
+            "position": {
+              "x": 810,
+              "y": 1520,
+              "w": 770,
+              "h": 300
+            }
+          },
+          {
+            "item": "viz_country",
+            "type": "block",
+            "position": {
+              "x": 20,
+              "y": 1840,
+              "w": 770,
+              "h": 300
+            }
+          },
+          {
+            "item": "viz_device",
+            "type": "block",
+            "position": {
+              "x": 810,
+              "y": 1840,
+              "w": 770,
+              "h": 300
             }
           }
         ]
