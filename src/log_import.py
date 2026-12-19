@@ -160,11 +160,14 @@ def entra_json(path):
                 raise ValueError("status.errorCode must be a nonnegative integer")
             location = row.get("location") or {}
             device = row.get("deviceDetail") or {}
+            device_value = device.get("deviceId")
+            if not device_value and device.get("operatingSystem"):
+                device_value = "os:" + clean_text(device["operatingSystem"])
             yield auth_event(
                 row["createdDateTime"], row.get("userPrincipalName") or row.get("userId"),
                 row.get("ipAddress"), "success" if status == 0 else "failed",
                 country=location.get("countryOrRegion"),
-                device=device.get("deviceId") or device.get("operatingSystem"),
+                device=device_value,
             )
         except (KeyError, TypeError, AttributeError, ValueError) as error:
             raise ValueError(f"Entra sign-in {index}: {error}") from error

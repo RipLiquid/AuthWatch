@@ -4,7 +4,7 @@ import argparse
 import sys
 from importlib.metadata import version
 
-from . import demo_integrated, evaluation, generate_logs, init_db, integrity_checker, run_detections
+from . import demo_integrated, evaluation, generate_logs, init_db, integrity_checker, log_import, monitor, run_detections
 
 
 def main(argv=None):
@@ -22,6 +22,8 @@ def main(argv=None):
         "integrity": (integrity_checker, "Create a file baseline or scan for changes"),
         "demo": (demo_integrated, "Run the integrated synthetic investigation"),
         "evaluate": (evaluation, "Evaluate detections against synthetic ground truth"),
+        "import-logs": (log_import, "Normalize authentication log exports"),
+        "monitor": (monitor, "Poll a file integrity baseline for new differences"),
     }
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name, (_, description) in commands.items():
@@ -29,6 +31,6 @@ def main(argv=None):
 
     arguments = parser.parse_args(argv[:1])
     module = commands[arguments.command][0]
-    if arguments.command == "integrity":
+    if arguments.command in ("integrity", "import-logs", "monitor"):
         return module.main(argv[1:])
     return module.main(argv[1:], cwd_defaults=True)

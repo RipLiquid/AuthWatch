@@ -16,7 +16,7 @@ Use the following format names with `authwatch import-logs`. The command also wo
 |---|---|---|
 | `native-jsonl` | One JSON object per line | `timestamp`, `username`, `source_ip`, `status`, optional `host`, `country`, `device` |
 | `windows-xml` | One Windows Event XML `Event` or an `Events` wrapper containing namespaced events | 4624 success, 4625 failure, target user/domain, source IP address, destination computer, workstation name when available |
-| `entra-json` | Microsoft Graph `signIn` array or a complete response object containing `value` | Sign-in timestamp, account, client IP, status, country code, device ID or OS |
+| `entra-json` | Microsoft Graph `signIn` array or a complete response object containing `value` | Sign-in timestamp, account, client IP, status, country code, device ID or `os:`-prefixed OS description |
 | `sshd` | Text logs with an RFC3339 timestamp and hostname preceding `sshd[pid]:` | Accepted/Failed authentication messages, account, source IP, target host |
 
 For example, a native JSON Lines record might be:

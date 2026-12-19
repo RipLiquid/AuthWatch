@@ -9,19 +9,19 @@ if __package__:
     from .generate_logs import generate_logs
     from .init_db import build_database
     from .integrity_checker import create_baseline, scan_integrity
-    from .run_detections import print_report, run_detections
+    from .run_detections import DetectionConfig, print_report, run_detections
 else:
     from generate_logs import generate_logs
     from init_db import build_database
     from integrity_checker import create_baseline, scan_integrity
-    from run_detections import print_report, run_detections
+    from run_detections import DetectionConfig, print_report, run_detections
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "data" / "integrity_demo"
 
 
-def run_demo(output_dir=DEFAULT_OUTPUT):
+def run_demo(output_dir=DEFAULT_OUTPUT, *, advanced=False):
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -59,9 +59,9 @@ def run_demo(output_dir=DEFAULT_OUTPUT):
         auth_csv = workspace / "authentication_logs.csv"
         database = workspace / "authwatch.db"
         findings = workspace / "findings.json"
-        generate_logs(output=auth_csv)
+        generate_logs(output=auth_csv, advanced=advanced)
         build_database(auth_csv=auth_csv, database=database, integrity_events=integrity_events)
-        report = run_detections(database)
+        report = run_detections(database, config=DetectionConfig(advanced=advanced))
         findings.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print_report(report)
 
@@ -79,8 +79,9 @@ def main(argv=None, *, cwd_defaults=False):
     parser = argparse.ArgumentParser(description=__doc__)
     default_output = Path.cwd() / "data" / "integrity_demo" if cwd_defaults else DEFAULT_OUTPUT
     parser.add_argument("--output-dir", type=Path, default=default_output)
+    parser.add_argument("--advanced", action="store_true", help="Include advanced synthetic authentication scenarios")
     args = parser.parse_args(argv)
-    run_demo(args.output_dir)
+    run_demo(args.output_dir, advanced=args.advanced)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,37 @@ class TestInstalledPackage(unittest.TestCase):
             failed = run(str(console), "integrity", "scan", "--directory", "missing", "--baseline", "baseline.json", "--output", "changes.jsonl", check=False)
             self.assertNotEqual(failed.returncode, 0)
 
+    def test_advanced_import_monitor_and_demo(self):
+        console = Path(sys.executable).with_name("authwatch.exe" if os.name == "nt" else "authwatch")
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+
+            def run(*arguments):
+                return subprocess.run([str(console), *arguments], cwd=workspace, check=True,
+                                      capture_output=True, text=True)
+
+            run("demo", "--advanced")
+            report = json.loads((workspace / "data/integrity_demo/findings.json").read_text(encoding="utf-8"))
+            self.assertTrue({"AUTH-004", "AUTH-005", "AUTH-006", "AUTH-007"}.issubset(
+                {finding["rule_id"] for finding in report["findings"]}))
+
+            event = {"timestamp": "2026-08-12T02:00:00Z", "username": "alice",
+                     "source_ip": "192.0.2.10", "status": "success", "host": "lab"}
+            (workspace / "source.jsonl").write_text(json.dumps(event) + "\n", encoding="utf-8")
+            run("import-logs", "--format", "native-jsonl", "--input", "source.jsonl", "--output", "events.csv")
+            run("ingest", "--auth-csv", "events.csv", "--database", "custom.db")
+            self.assertEqual(json.loads(run("detect", "--database", "custom.db", "--json").stdout)["total_authentication_events"], 1)
+
+            monitored = workspace / "monitored"
+            monitored.mkdir()
+            (monitored / "config").write_bytes(b"before")
+            run("integrity", "baseline", "--directory", "monitored", "--baseline", "baseline.json", "--host", "lab")
+            (monitored / "config").write_bytes(b"after")
+            run("monitor", "--directory", "monitored", "--baseline", "baseline.json", "--output-dir", "observations",
+                "--count", "1", "--database", "custom.db")
+            findings = json.loads(run("detect", "--database", "custom.db", "--json").stdout)
+            self.assertEqual(findings["total_integrity_events"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

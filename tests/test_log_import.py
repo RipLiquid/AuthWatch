@@ -54,12 +54,14 @@ class TestLogImport(unittest.TestCase):
         record = {"createdDateTime": "2026-08-12T02:00:00Z", "userPrincipalName": "alice@example.test",
                   "ipAddress": "2001:db8::1", "status": {"errorCode": 0},
                   "location": {"countryOrRegion": "CA"}, "deviceDetail": {"deviceId": "lab-device"}}
-        self.source.write_text(json.dumps({"value": [record, {**record, "status": {"errorCode": 50053}}]}), encoding="utf-8")
+        self.source.write_text(json.dumps({"value": [record, {**record, "status": {"errorCode": 50053},
+                                                             "deviceDetail": {"operatingSystem": "Windows 11"}}]}), encoding="utf-8")
         self.assertEqual(import_logs(self.source, self.output, "entra-json"), {"imported": 2, "skipped": 0})
         rows = self.read_rows()
         self.assertEqual([row["status"] for row in rows], ["success", "failed"])
         self.assertEqual(rows[0]["country"], "CA")
         self.assertEqual(rows[0]["device"], "lab-device")
+        self.assertEqual(rows[1]["device"], "os:Windows 11")
         self.assertEqual(rows[0]["host"], "")
 
     def test_sshd_import_runs_through_sqlite_detector(self):
