@@ -12,10 +12,10 @@ from pathlib import Path
 
 if __package__:
     from .init_db import CREATE_TABLE
-    from .run_detections import DetectionConfig, add_config_arguments, config_from_args, run_detections
+    from .run_detections import ADVANCED_RULE_IDS, DetectionConfig, add_config_arguments, config_from_args, run_detections
 else:
     from init_db import CREATE_TABLE
-    from run_detections import DetectionConfig, add_config_arguments, config_from_args, run_detections
+    from run_detections import ADVANCED_RULE_IDS, DetectionConfig, add_config_arguments, config_from_args, run_detections
 
 
 DEFAULT_SEEDS = (42, 43, 44)
@@ -41,15 +41,16 @@ class Scenario:
     events: tuple
 
 
-def attempt(offset, *, status="failed", user="admin", source_ip="198.51.100.20", host_suffix=""):
-    return offset, status, user, source_ip, host_suffix
+def attempt(offset, *, status="failed", user="admin", source_ip="198.51.100.20", host_suffix="",
+            country="Canada", device="linux"):
+    return offset, status, user, source_ip, host_suffix, country, device
 
 
 def attempts(offsets, **kwargs):
     return [attempt(offset, **kwargs) for offset in offsets]
 
 
-def build_scenarios(seed):
+def build_scenarios(seed, *, advanced=False):
     rng = random.Random(seed)
     origin = datetime(2026, 8, 1 + rng.randrange(15), 8 + rng.randrange(8))
     burst = [-180, -120, -60, 30, 90]
@@ -62,11 +63,11 @@ def build_scenarios(seed):
         rows = []
         hosts = set()
         shift = rng.randrange(-8, 9)
-        for seconds, status, user, source_ip, suffix in activity:
+        for seconds, status, user, source_ip, suffix, country, device in activity:
             host = host_prefix + suffix
             hosts.add(host)
             timestamp = (origin + timedelta(seconds=seconds + shift)).isoformat(sep=" ")
-            rows.append((timestamp, user, source_ip, "Canada", "login", status, "linux", name, host))
+            rows.append((timestamp, user, source_ip, country, "login", status, device, name, host))
 
         # Include low-volume labeled benign logins from unrelated sources.
         for index in range(rng.randint(3, 9)):
@@ -83,7 +84,8 @@ def build_scenarios(seed):
     add("cross_hour_guessing", "Fast password guessing straddles an hour boundary.",
         ("AUTH-001",), attempts(burst + [120 + jitter]))
     add("cross_hour_spray", "One source attempts several accounts across an hour boundary.",
-        ("AUTH-002",), [attempt(offset, user=f"account{i}") for i, offset in enumerate(burst + [150])])
+        ("AUTH-002", "AUTH-004") if advanced else ("AUTH-002",),
+        [attempt(offset, user=f"account{i}") for i, offset in enumerate(burst + [150])])
     add("compromise_sequence", "Earlier benign success, failed attack attempts, later success and failure.",
         ("AUTH-001", "AUTH-003"),
         [attempt(-400, status="success")] + attempts(burst)
@@ -95,7 +97,8 @@ def build_scenarios(seed):
     add("simultaneous_success", "Repeated guessing with an unordered same-second success.",
         ("AUTH-001",), attempts([0, 0, 0, 0, 0]) + [attempt(0, status="success")])
     add("distributed_guessing", "Several sources target the same account without local bursts.",
-        ("AUTH-001",), [attempt(i * 25, source_ip=f"203.0.113.{i + 10}") for i in range(8)])
+        ("AUTH-001", "AUTH-005") if advanced else ("AUTH-001",),
+        [attempt(i * 25, source_ip=f"203.0.113.{i + 10}") for i in range(8)])
     add("slow_guessing", "An attacker makes repeated attempts more than a rolling window apart.",
         ("AUTH-001",), attempts([i * 1900 for i in range(7)]))
     add("ordinary_retry", "A user mistypes credentials twice, then succeeds.",
@@ -112,6 +115,33 @@ def build_scenarios(seed):
         ("AUTH-002",), [
             attempt(i * rng.randrange(12, 22), user=f"account{i}") for i in range(rng.randint(7, 11))
         ])
+    if advanced:
+        add("high_attempt_multi_account", "A multi-account campaign repeatedly guesses each account.",
+            ("AUTH-002",), [attempt(i * 30 + j, user=f"account{i}") for i in range(7) for j in range(3)])
+        add("benign_distributed_proxy", "One account has legitimate failed sign-ins from several proxy addresses.",
+            (), [attempt(i * 20, source_ip=f"203.0.113.{i + 30}") for i in range(6)])
+
+        prior_times = [-86400 * day for day in range(6, 0, -1)]
+        prior_country = attempts(prior_times, status="success", country="Canada")
+        prior_devices = attempts(prior_times, status="success", device="device-id-known")
+        add("first_seen_country", "An adversary logs into an established account from a new reported country.",
+            ("AUTH-006",), prior_country + [attempt(0, status="success", country="Japan")])
+        add("familiar_country", "A successful login uses a country previously reported for that account.",
+            (), prior_country + [attempt(0, status="success", country="canada")])
+        add("benign_travel", "A legitimate user travels to a previously unseen country.",
+            (), prior_country + [attempt(0, status="success", country="United Kingdom")])
+        add("unknown_country_history", "Unknown-country successes and a failed login do not train the baseline.",
+            (), attempts(prior_times, status="success", country="unknown") + [attempt(-100), attempt(0, status="success", country="Japan")])
+        add("first_seen_device", "A compromised account is accessed using a new reported device identifier.",
+            ("AUTH-007",), prior_devices + [attempt(0, status="success", device="device-id-new")])
+        add("familiar_device", "A login uses a previously seen device label with different casing.",
+            (), prior_devices + [attempt(0, status="success", device="DEVICE-ID-KNOWN")])
+        add("benign_device_replacement", "A legitimate user upgrades to a previously unseen device identifier.",
+            (), prior_devices + [attempt(0, status="success", device="device-id-new")])
+        add("os_only_history", "Operating-system labels do not constitute known device identities.",
+            (), attempts(prior_times, status="success", device="Windows 11") + [attempt(0, status="success", device="macOS 15")])
+        add("unknown_reported_device", "Missing or generic device values do not generate device novelty.",
+            (), prior_devices + [attempt(0, status="success", device="unknown"), attempt(20, status="success", device="-")])
     return tuple(cases)
 
 
@@ -123,7 +153,7 @@ def evaluate(seeds=DEFAULT_SEEDS, *, config=None):
 
     cases = []
     for seed in seeds:
-        scenarios = build_scenarios(seed)
+        scenarios = build_scenarios(seed, advanced=config.advanced)
         with tempfile.TemporaryDirectory() as temp_dir:
             database = Path(temp_dir) / "evaluation.db"
             with closing(sqlite3.connect(database)) as connection, connection:
@@ -158,9 +188,10 @@ def evaluate(seeds=DEFAULT_SEEDS, *, config=None):
                     "finding_count": len(detected),
                 })
 
+    rule_ids = RULE_IDS + ADVANCED_RULE_IDS if config.advanced else RULE_IDS
     metrics = {
         rule_id: score_rule(cases, rule_id)
-        for rule_id in RULE_IDS
+        for rule_id in rule_ids
     }
     counts = {
         key: sum(result[key] for result in metrics.values())
@@ -174,7 +205,10 @@ def evaluate(seeds=DEFAULT_SEEDS, *, config=None):
         "metrics": metrics,
         "micro_average": rates(counts),
         "scenarios": cases,
-        "limitations": list(LIMITATIONS),
+        "limitations": list(LIMITATIONS[:-1]) + [
+            "Seven authentication rules are scored when advanced mode is enabled, including ambiguity in location and device novelty. File integrity and correlation are covered by separate deterministic integration tests."
+            if config.advanced else LIMITATIONS[-1]
+        ],
     }
 
 
