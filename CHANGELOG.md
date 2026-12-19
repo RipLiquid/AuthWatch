@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 — Advanced detection and monitoring
+
+- Optional password-spraying, distributed guessing, unfamiliar login country and unfamiliar reported device rules, with configurable thresholds and historical baselines.
+- Potential MITRE ATT&CK technique mappings in structured findings.
+- Advanced synthetic demo with 50,091 authentication events and 19 findings, and expanded seeded evaluation of 75 scenarios across seven authentication rules. The core demo and 42-scenario evaluation remain available.
+- Offline log adapters for native JSONL, Windows Event XML, Microsoft Entra sign-in JSON and timestamped OpenSSH logs.
+- Repeated file integrity monitoring with persistent observation state, recoverable exports and optional direct SQLite ingestion.
+- SOC Explorer support for the advanced lab and its investigation evidence.
+- Expanded CI evidence and installed-package checks for the advanced workflow, log import and monitor.
+
 ## 1.2.0 — SOC Explorer
 
 - Interactive browser SOC Explorer with authentication totals and trends, finding filters, evidence details and linked investigation timelines.

@@ -53,8 +53,17 @@ class TestInstalledPackage(unittest.TestCase):
 
             run("demo", "--advanced")
             report = json.loads((workspace / "data/integrity_demo/findings.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["total_authentication_events"], 50091)
+            self.assertEqual(len(report["findings"]), 19)
             self.assertTrue({"AUTH-004", "AUTH-005", "AUTH-006", "AUTH-007"}.issubset(
                 {finding["rule_id"] for finding in report["findings"]}))
+            self.assertEqual(
+                json.loads(run("detect", "--advanced", "--database", "data/integrity_demo/authwatch.db", "--json").stdout),
+                report,
+            )
+            evaluation = json.loads(run("evaluate", "--advanced", "--seeds", "42", "--json").stdout)
+            self.assertEqual(evaluation["total_scenarios"], 25)
+            self.assertEqual(set(evaluation["metrics"]), {f"AUTH-{number:03}" for number in range(1, 8)})
 
             event = {"timestamp": "2026-08-12T02:00:00Z", "username": "alice",
                      "source_ip": "192.0.2.10", "status": "success", "host": "lab"}

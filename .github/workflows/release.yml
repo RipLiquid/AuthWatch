@@ -56,8 +56,24 @@ jobs:
           python src/init_db.py
           python src/run_detections.py
           python src/demo_integrated.py
+          python src/demo_integrated.py --advanced --output-dir data/advanced_demo
           python -m unittest discover -s tests -v
           python src/evaluation.py --seeds 42 43 44 --output data/evaluation.json
+          python src/evaluation.py --advanced --seeds 42 43 44 --output data/advanced_evaluation.json
+          verification_dir="$RUNNER_TEMP/authwatch-release-evidence"
+          mkdir -p "$verification_dir/core" "$verification_dir/advanced"
+          cp data/integrity_demo/findings.json "$verification_dir/core/findings.json"
+          cp data/evaluation.json "$verification_dir/core/evaluation.json"
+          cp data/advanced_demo/findings.json "$verification_dir/advanced/findings.json"
+          cp data/advanced_evaluation.json "$verification_dir/advanced/evaluation.json"
+
+      - name: Retain core and advanced release verification results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: authwatch-release-verification
+          path: ${{ runner.temp }}/authwatch-release-evidence/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Verify installed wheel and sdist
         run: |

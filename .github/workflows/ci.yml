@@ -61,11 +61,17 @@ jobs:
       - name: Run integrated authentication and file integrity demo
         run: python src/demo_integrated.py
 
+      - name: Run advanced integrated demo
+        run: python src/demo_integrated.py --advanced --output-dir data/advanced_demo
+
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
 
       - name: Evaluate synthetic detection scenarios
         run: python src/evaluation.py --seeds 42 43 44 --output data/evaluation.json
+
+      - name: Evaluate advanced detection scenarios
+        run: python src/evaluation.py --advanced --seeds 42 43 44 --output data/advanced_evaluation.json
 
       - name: Upload synthetic verification results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -74,6 +80,8 @@ jobs:
           path: |
             data/integrity_demo/findings.json
             data/evaluation.json
+            data/advanced_demo/findings.json
+            data/advanced_evaluation.json
           if-no-files-found: error
           retention-days: 14
 

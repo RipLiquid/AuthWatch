@@ -38,7 +38,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_site.py -v
           node --check web/app.js
-          python tools/build_site.py
+          python tools/build_site.py --advanced
       - name: Upload only the generated site
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
