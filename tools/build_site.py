@@ -10,7 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -34,11 +34,16 @@ SYNTHETIC_NETWORKS = tuple(map(ipaddress.ip_network, (
 )))
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 SHA256 = re.compile(r"[0-9a-f]{64}")
+SYNTHETIC_HOST = re.compile(r"auth-(?:server|advanced)-[0-9]+")
+BASELINE_CONTEXT_LIMIT = 5
 RULE_SOURCES = {
     "AUTH-001": "authentication", "AUTH-002": "authentication",
-    "AUTH-003": "authentication", "FIM-001": "file_integrity",
+    "AUTH-003": "authentication", "AUTH-004": "authentication",
+    "AUTH-005": "authentication", "AUTH-006": "authentication",
+    "AUTH-007": "authentication", "FIM-001": "file_integrity",
     "CORR-001": "correlation",
 }
+BASELINE_FIELDS = {"AUTH-006": "country", "AUTH-007": "device"}
 EVIDENCE_FIELDS = frozenset({
     "hour_bucket", "host", "source_ip", "username", "failed_attempts",
     "targeted_accounts", "first_failure", "last_failure", "successful_login",
@@ -46,7 +51,11 @@ EVIDENCE_FIELDS = frozenset({
     "episode_end", "window_minutes", "threshold", "event_id", "path", "change_type",
     "previous_sha256", "current_sha256", "authentication_finding_id",
     "integrity_finding_id", "file_change_observed_at", "elapsed_seconds",
-    "interpretation",
+    "interpretation", "account_threshold", "max_attempts_per_account",
+    "observed_max_attempts_per_account", "distinct_sources", "source_ips",
+    "failure_threshold", "source_threshold", "country", "device",
+    "prior_known_successes", "last_known_success", "baseline_start",
+    "prior_values", "baseline_days", "baseline_min_successes",
 })
 
 
@@ -86,7 +95,7 @@ def read_authentication(path):
                         for value in values.values()), "Invalid synthetic authentication field")
             utc(values["timestamp"])
             synthetic_ip(values["source_ip"])
-            require(re.fullmatch(r"auth-server-[0-9]+", values["host"]), "Unexpected non-lab host")
+            require(SYNTHETIC_HOST.fullmatch(values["host"]), "Unexpected non-lab host")
             require(values["status"] in {"failed", "success"}, "Invalid synthetic authentication status")
             rows.append(values)
     require(rows, "Synthetic authentication output is empty")
@@ -102,7 +111,7 @@ def read_integrity(path):
                                    "previous_sha256", "current_sha256"}, "Integrity event schema changed")
             require(SHA256.fullmatch(event["event_id"]), "Invalid integrity event identifier")
             utc(event["timestamp"])
-            require(re.fullmatch(r"auth-server-[0-9]+", event["host"]), "Unexpected non-lab host")
+            require(SYNTHETIC_HOST.fullmatch(event["host"]), "Unexpected non-lab host")
             relative_file(event["path"])
             require(event["change_type"] in {"MODIFIED", "NEW", "DELETED"}, "Unexpected file change type")
             for field in ("previous_sha256", "current_sha256"):
@@ -118,25 +127,33 @@ def read_report(path, auth, integrity):
     require(set(report) <= {"total_authentication_events", "total_integrity_events",
                             "correlation_window_minutes", "detection_config", "findings"},
             "Unexpected report metadata")
-    require(all(type(value) is int and value > 0 for value in report.get("detection_config", {}).values()),
+    require(all(type(value) is bool if key == "advanced" else type(value) is int and value > 0
+                for key, value in report.get("detection_config", {}).items()),
             "Unexpected detection configuration")
     finding_ids = set()
     for finding in report["findings"]:
-        require(set(finding) == {"finding_id", "rule_id", "source", "severity",
-                                "timestamp", "host", "evidence"}, "Finding schema changed")
+        fields = {"finding_id", "rule_id", "source", "severity", "timestamp", "host", "evidence"}
+        require(fields <= set(finding) <= fields | {"mitre_attack"}, "Finding schema changed")
         require(SHA256.fullmatch(finding["finding_id"]) and finding["finding_id"] not in finding_ids,
                 "Duplicate or invalid finding ID")
         finding_ids.add(finding["finding_id"])
         require(RULE_SOURCES.get(finding["rule_id"]) == finding["source"], "Unexpected detection rule")
         require(finding["severity"] in {"low", "medium", "high", "critical"}, "Unexpected severity")
         utc(finding["timestamp"])
-        require(re.fullmatch(r"auth-server-[0-9]+", finding["host"]), "Unexpected non-lab finding host")
+        require(SYNTHETIC_HOST.fullmatch(finding["host"]), "Unexpected non-lab finding host")
         evidence = finding["evidence"]
         require(set(evidence) <= EVIDENCE_FIELDS, "Unexpected evidence fields")
         if "path" in evidence:
             relative_file(evidence["path"])
         if "source_ip" in evidence:
             synthetic_ip(evidence["source_ip"])
+        for source in evidence.get("source_ips", []):
+            synthetic_ip(source)
+        for technique in finding.get("mitre_attack", []):
+            require(set(technique) == {"technique_id", "name", "relationship"}
+                    and re.fullmatch(r"T[0-9]{4}(?:\.[0-9]{3})?", technique["technique_id"])
+                    and isinstance(technique["name"], str) and technique["name"].isprintable()
+                    and technique["relationship"] == "potential", "Unexpected ATT&CK metadata")
     for finding in report["findings"]:
         if finding["source"] == "correlation":
             evidence = finding["evidence"]
@@ -155,33 +172,59 @@ def time_bounds(evidence, timestamp):
 
 
 def investigation_events(auth, integrity, findings):
-    """Keep only actual events matching a finding's observable evidence."""
+    """Keep actual finding events and explicitly bounded, prior-success context."""
     auth_findings = []
+    baseline_findings = []
     for finding in findings:
         if finding["source"] == "authentication":
             evidence = finding["evidence"]
-            start, end = time_bounds(evidence, finding["timestamp"])
-            auth_findings.append((finding, evidence, start, end))
+            field = BASELINE_FIELDS.get(finding["rule_id"])
+            if field:
+                baseline_findings.append((finding, evidence, field, deque(maxlen=BASELINE_CONTEXT_LIMIT)))
+            else:
+                start, end = time_bounds(evidence, finding["timestamp"])
+                sources = set(evidence.get("source_ips", [evidence.get("source_ip")]))
+                auth_findings.append((finding, evidence, start, end, sources))
 
-    events = []
-    for number, row in enumerate(auth, start=1):
+    events_by_number = {}
+
+    def event_record(number, row):
+        return events_by_number.setdefault(number, {
+            **{field: row[field] for field in AUTH_FIELDS if field != "attack_type"},
+            "event_id": f"auth-{number}", "kind": "authentication",
+            "finding_ids": [], "context_finding_ids": [],
+        })
+
+    for number, row in sorted(enumerate(auth, start=1), key=lambda item: item[1]["timestamp"]):
         event_time = utc(row["timestamp"])
         linked = []
-        for finding, evidence, start, end in auth_findings:
-            if (row["host"] == finding["host"] and row["source_ip"] == evidence["source_ip"]
+        for finding, evidence, start, end, sources in auth_findings:
+            if (row["host"] == finding["host"] and row["source_ip"] in sources
                     and start <= event_time <= end
                     and ("username" not in evidence or row["username"] == evidence["username"])
                     and (finding["rule_id"] == "AUTH-003" or row["status"] == "failed")):
                 linked.append(finding["finding_id"])
+        for finding, evidence, field, prior in baseline_findings:
+            if (row["host"] != finding["host"] or row["username"] != evidence["username"]
+                    or row["status"] != "success"):
+                continue
+            value = row[field].strip().lower()
+            if (row["timestamp"] == finding["timestamp"] and row["source_ip"] == evidence["source_ip"]
+                    and value == evidence[field].strip().lower()):
+                linked.append(finding["finding_id"])
+            elif (evidence["baseline_start"] <= row["timestamp"] < finding["timestamp"]
+                  and value in evidence["prior_values"]):
+                prior.append((number, row))
         if linked:
-            events.append({
-                **{field: row[field] for field in AUTH_FIELDS if field != "attack_type"},
-                "event_id": f"auth-{number}", "kind": "authentication", "finding_ids": linked,
-            })
+            event_record(number, row)["finding_ids"].extend(linked)
+    for finding, _, _, prior in baseline_findings:
+        for number, row in prior:
+            event_record(number, row)["context_finding_ids"].append(finding["finding_id"])
+    events = list(events_by_number.values())
     for event in integrity:
         linked = [finding["finding_id"] for finding in findings if finding["source"] == "file_integrity"
                   and finding["evidence"]["event_id"] == event["event_id"]]
-        events.append({**event, "kind": "file_integrity", "finding_ids": linked})
+        events.append({**event, "kind": "file_integrity", "finding_ids": linked, "context_finding_ids": []})
     return sorted(events, key=lambda event: (event["timestamp"], event["event_id"]))
 
 
@@ -202,7 +245,8 @@ def create_payload(auth, integrity, report):
         date += timedelta(days=1)
     return {
         "schema_version": 1,
-        "dataset": {"start": start, "end": end, "synthetic": True},
+        "dataset": {"start": start, "end": end, "synthetic": True,
+                    "profile": "advanced" if report.get("detection_config", {}).get("advanced") else "classic"},
         "overview": {
             "authentication_events": len(auth),
             "successful": sum(row["status"] == "success" for row in auth),
@@ -210,6 +254,7 @@ def create_payload(auth, integrity, report):
             "integrity_events": len(integrity),
             "findings": len(report["findings"]),
             "hosts": len({row["host"] for row in auth}),
+            "integrity_hosts": len({event["host"] for event in integrity}),
             "daily": trends,
             "failure_sources": [{"source_ip": ip, "failed": count}
                                 for ip, count in sorted(sources.items(), key=lambda item: (-item[1], item[0]))],
@@ -246,7 +291,7 @@ def verify_destination(directory):
                 require(relative in PUBLIC_FILES, f"Unexpected file in build destination: {relative}")
 
 
-def build_site(output_dir=DEFAULT_OUTPUT):
+def build_site(output_dir=DEFAULT_OUTPUT, *, advanced=True):
     destination = Path(output_dir).absolute()
     verify_destination(destination)
     for source_dir in ("web", "src", "sql", "docs", "tests", "tools", ".github", ".git"):
@@ -258,15 +303,17 @@ def build_site(output_dir=DEFAULT_OUTPUT):
     # telemetry can enter the published artifact.
     with tempfile.TemporaryDirectory(prefix="authwatch-demo-") as temporary:
         demo = Path(temporary)
-        result = subprocess.run(
-            [sys.executable, str(ROOT / "src" / "demo_integrated.py"), "--output-dir", str(demo)],
-            cwd=ROOT, capture_output=True, text=True,
-        )
+        command = [sys.executable, str(ROOT / "src" / "demo_integrated.py"), "--output-dir", str(demo)]
+        if advanced:
+            command.append("--advanced")
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         if result.returncode:
             raise RuntimeError(f"Synthetic demo failed:\n{result.stdout}\n{result.stderr}")
         auth = read_authentication(demo / "authentication_logs.csv")
         integrity = read_integrity(demo / "integrity_events.jsonl")
         report = read_report(demo / "findings.json", auth, integrity)
+        require(report.get("detection_config", {}).get("advanced", False) == advanced,
+                "Generated report profile does not match requested profile")
         payload = create_payload(auth, integrity, report)
 
         with tempfile.TemporaryDirectory(prefix="authwatch-site-", dir=destination.parent) as staged:
@@ -291,7 +338,7 @@ def build_site(output_dir=DEFAULT_OUTPUT):
             )
             write_json(downloads / "findings.json", report)
             manifest = {
-                "schema_version": 1, "synthetic": True,
+                "schema_version": 1, "synthetic": True, "profile": payload["dataset"]["profile"],
                 "files": {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
                           for name in sorted(PUBLIC_FILES - {"manifest.json"})},
             }
@@ -309,9 +356,13 @@ def build_site(output_dir=DEFAULT_OUTPUT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", "--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--advanced", dest="advanced", action="store_true", help="Build advanced synthetic dataset (default)")
+    profile.add_argument("--classic", dest="advanced", action="store_false", help="Build the original synthetic dataset")
+    parser.set_defaults(advanced=True)
     args = parser.parse_args()
     try:
-        build_site(args.output)
+        build_site(args.output, advanced=args.advanced)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         parser.exit(1, f"Site build failed: {error}\n")
 

@@ -39,6 +39,19 @@ class TestIntegratedDemo(unittest.TestCase):
             self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), first_report)
             self.assertEqual([json.loads(line) for line in events_path.read_text(encoding="utf-8").splitlines()], first_events)
 
+    def test_advanced_demo_includes_all_new_authentication_rules(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            subprocess.run([sys.executable, str(ROOT / "src" / "demo_integrated.py"),
+                            "--advanced", "--output-dir", str(output)], cwd=output,
+                           check=True, capture_output=True, text=True)
+            report = json.loads((output / "findings.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["total_authentication_events"], 50091)
+            self.assertEqual(report["total_integrity_events"], 3)
+            self.assertTrue({"AUTH-004", "AUTH-005", "AUTH-006", "AUTH-007"}.issubset(
+                {finding["rule_id"] for finding in report["findings"]}))
+            self.assertEqual(sum(finding["rule_id"] == "CORR-001" for finding in report["findings"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

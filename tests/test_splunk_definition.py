@@ -15,6 +15,10 @@ class TestSplunkDefinition(unittest.TestCase):
             "ds_credential_stuffing": "credential-stuffing.md",
             "ds_compromise": "possible-account-compromise.md",
             "ds_correlation": "authentication-file-integrity-correlation.md",
+            "ds_spray": "password-spraying.md",
+            "ds_distributed": "distributed-guessing.md",
+            "ds_country": "unusual-login-country.md",
+            "ds_device": "unfamiliar-device.md",
         }
         for source, filename in searches.items():
             doc = (ROOT / "docs/detections" / filename).read_text(encoding="utf-8")

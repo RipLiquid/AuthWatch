@@ -13,6 +13,18 @@ ROOT = Path(__file__).resolve().parents[1]
 DB_FILE = ROOT / "data" / "authwatch.db"
 QUERY_FILE = ROOT / "sql" / "detection_queries.sql"
 CORRELATION_WINDOW_MINUTES = 30
+CORE_RULE_IDS = ("AUTH-001", "AUTH-002", "AUTH-003")
+ADVANCED_RULE_IDS = ("AUTH-004", "AUTH-005", "AUTH-006", "AUTH-007")
+MITRE_TECHNIQUES = {
+    "AUTH-001": (("T1110.001", "Password Guessing"),),
+    "AUTH-002": (("T1110.003", "Password Spraying"), ("T1110.004", "Credential Stuffing")),
+    "AUTH-003": (("T1078", "Valid Accounts"),),
+    "AUTH-004": (("T1110.003", "Password Spraying"),),
+    "AUTH-005": (("T1110.001", "Password Guessing"),),
+    "AUTH-006": (("T1078", "Valid Accounts"),),
+    "AUTH-007": (("T1078", "Valid Accounts"),),
+    "CORR-001": (("T1078", "Valid Accounts"),),
+}
 
 
 @dataclass(frozen=True)
@@ -24,13 +36,42 @@ class DetectionConfig:
     compromise_window_minutes: int = 30
     compromise_threshold: int = 5
     correlation_window_minutes: int = CORRELATION_WINDOW_MINUTES
+    advanced: bool = False
+    spray_window_minutes: int = 30
+    spray_account_threshold: int = 5
+    spray_max_attempts_per_account: int = 2
+    distributed_window_minutes: int = 30
+    distributed_failure_threshold: int = 5
+    distributed_source_threshold: int = 3
+    baseline_days: int = 30
+    baseline_min_successes: int = 5
 
     def __post_init__(self):
         for name, value in asdict(self).items():
-            if type(value) is not int or value <= 0:
+            if name == "advanced":
+                if type(value) is not bool:
+                    raise ValueError("advanced must be a boolean.")
+            elif type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer.")
 
     def parameters(self, rule_id):
+        if rule_id == "AUTH-004":
+            return {
+                "window_minutes": self.spray_window_minutes,
+                "account_threshold": self.spray_account_threshold,
+                "max_attempts_per_account": self.spray_max_attempts_per_account,
+            }
+        if rule_id == "AUTH-005":
+            return {
+                "window_minutes": self.distributed_window_minutes,
+                "failure_threshold": self.distributed_failure_threshold,
+                "source_threshold": self.distributed_source_threshold,
+            }
+        if rule_id in ("AUTH-006", "AUTH-007"):
+            return {
+                "baseline_days": self.baseline_days,
+                "baseline_min_successes": self.baseline_min_successes,
+            }
         prefix = {
             "AUTH-001": "brute_force",
             "AUTH-002": "multi_account",
@@ -48,6 +89,13 @@ def add_config_arguments(parser):
         parser.add_argument(f"--{rule}-window-minutes", type=int)
         parser.add_argument(f"--{rule}-threshold", type=int)
     parser.add_argument("--correlation-window-minutes", type=int)
+    parser.add_argument("--advanced", action="store_true", help="Enable password spray, distributed guessing and baseline anomaly rules.")
+    for option in (
+        "spray-window-minutes", "spray-account-threshold", "spray-max-attempts-per-account",
+        "distributed-window-minutes", "distributed-failure-threshold", "distributed-source-threshold",
+        "baseline-days", "baseline-min-successes",
+    ):
+        parser.add_argument(f"--{option}", type=int)
 
 
 def config_from_args(args):
@@ -80,6 +128,10 @@ def make_finding(rule_id, source, severity, timestamp, host, evidence):
     }
     identity = json.dumps(finding, sort_keys=True, separators=(",", ":"))
     finding["finding_id"] = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    finding["mitre_attack"] = [
+        {"technique_id": technique_id, "name": name, "relationship": "potential"}
+        for technique_id, name in MITRE_TECHNIQUES.get(rule_id, ())
+    ]
     return finding
 
 
@@ -106,7 +158,7 @@ def run_detections(database=DB_FILE, *, config=None):
         total_events = connection.execute(queries["total_events"]).fetchone()[0]
         findings = []
 
-        for rule_id in ("AUTH-001", "AUTH-002", "AUTH-003"):
+        for rule_id in CORE_RULE_IDS:
             parameters = config.parameters(rule_id)
             for record in connection.execute(queries[rule_id], parameters):
                 evidence = dict(record)
@@ -119,6 +171,30 @@ def run_detections(database=DB_FILE, *, config=None):
                 findings.append(
                     make_finding(rule_id, "authentication", severity, timestamp, host, evidence)
                 )
+
+        if config.advanced:
+            for rule_id in ADVANCED_RULE_IDS:
+                parameters = config.parameters(rule_id)
+                for record in connection.execute(queries[rule_id], parameters):
+                    evidence = dict(record)
+                    host = evidence.pop("host")
+                    if rule_id in ("AUTH-004", "AUTH-005"):
+                        timestamp = evidence["window_end"]
+                        evidence.update(parameters)
+                        if rule_id == "AUTH-004":
+                            evidence["interpretation"] = "A low number of failures per account across many accounts suggests possible password spraying; attempted passwords are not observed."
+                        else:
+                            evidence["source_ips"] = sorted(json.loads(evidence["source_ips"]))
+                            evidence["interpretation"] = "Multiple sources targeted the same reported account and host within the rolling window."
+                    else:
+                        timestamp = evidence.pop("timestamp")
+                        evidence.update(parameters)
+                        evidence["prior_values"] = json.loads(evidence["prior_values"])
+                        if rule_id == "AUTH-006":
+                            evidence["interpretation"] = "The reported country was absent from the account's prior known successful-login history."
+                        else:
+                            evidence["interpretation"] = "The reported device identifier was absent from prior known successful-login history; it does not establish physical device identity."
+                    findings.append(make_finding(rule_id, "authentication", "medium", timestamp, host, evidence))
 
         integrity_table = connection.execute(
             """
@@ -217,6 +293,29 @@ def print_report(report):
                 f"Failed Attempts: {evidence['failed_attempts']} | Last Failure: {evidence['last_failure']} | "
                 f"Successful Login: {evidence['successful_login']} | Host: {finding['host'] or 'unknown'}"
             )
+
+    if report["detection_config"]["advanced"]:
+        headings = {
+            "AUTH-004": "SUSPECTED PASSWORD SPRAYING",
+            "AUTH-005": "POSSIBLE DISTRIBUTED GUESSING",
+            "AUTH-006": "UNUSUAL LOGIN COUNTRY",
+            "AUTH-007": "UNFAMILIAR REPORTED DEVICE",
+        }
+        for rule_id, title in headings.items():
+            print(f"\n=== {title} ===")
+            for finding in report["findings"]:
+                if finding["rule_id"] != rule_id:
+                    continue
+                evidence = finding["evidence"]
+                context = f"Time: {finding['timestamp']} | Host: {finding['host'] or 'unknown'}"
+                if rule_id == "AUTH-004":
+                    details = f"IP: {evidence['source_ip']} | Accounts: {evidence['targeted_accounts']} | Failures: {evidence['failed_attempts']}"
+                elif rule_id == "AUTH-005":
+                    details = f"User: {evidence['username']} | Source IPs: {evidence['distinct_sources']} | Failures: {evidence['failed_attempts']}"
+                else:
+                    field = "country" if rule_id == "AUTH-006" else "device"
+                    details = f"User: {evidence['username']} | Reported {field}: {evidence[field]} | Prior known successes: {evidence['prior_known_successes']}"
+                print(f"{context} | {details}")
 
     if report["total_integrity_events"]:
         print(f"\nTotal file integrity events: {report['total_integrity_events']:,}")

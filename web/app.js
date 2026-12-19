@@ -10,8 +10,12 @@ const sourceNames = {
 };
 const ruleNames = {
   "AUTH-001": "Repeated login failures",
-  "AUTH-002": "Credential stuffing",
+  "AUTH-002": "Multi-account failures",
   "AUTH-003": "Possible account compromise",
+  "AUTH-004": "Possible password spraying",
+  "AUTH-005": "Possible distributed guessing",
+  "AUTH-006": "Unusual login country",
+  "AUTH-007": "Unfamiliar reported device",
   "FIM-001": "File integrity change",
   "CORR-001": "Authentication + file integrity",
 };
@@ -48,6 +52,9 @@ function badge(value, label) {
 function renderOverview() {
   const overview = data.overview;
   const date = data.dataset;
+  const advanced = date.profile === "advanced";
+  setText("dataset-profile", advanced ? "Advanced synthetic investigation environment" : "Classic synthetic investigation environment");
+  setText("sidebar-profile", advanced ? "Advanced synthetic lab" : "Classic synthetic lab");
   const year = date.end.slice(0, 4);
   setText("date-range", displayDate(date.start) + " – " + displayDate(date.end) + ", " + year);
   setText("metric-auth", formatNumber(overview.authentication_events));
@@ -59,7 +66,8 @@ function renderOverview() {
   setText("metric-findings-note", formatNumber(high) + " high or critical severity");
   if (high > 0) byId("metric-findings-note").classList.add("emphasis");
   setText("metric-integrity", formatNumber(overview.integrity_events));
-  setText("metric-integrity-note", formatNumber(overview.hosts) + " monitored synthetic host" + (overview.hosts === 1 ? "" : "s"));
+  const monitored = overview.integrity_hosts;
+  setText("metric-integrity-note", formatNumber(monitored) + " monitored synthetic host" + (monitored === 1 ? "" : "s"));
 
   const body = byId("daily-data");
   for (const day of overview.daily) {
@@ -137,6 +145,9 @@ function fillFilter(id, values, label) {
 function findingSubject(finding) {
   const evidence = finding.evidence;
   if (evidence.path) return (evidence.change_type || "Change") + " · " + evidence.path;
+  if (evidence.distinct_sources !== undefined) return evidence.username + " · " + evidence.distinct_sources + " source IPs";
+  if (evidence.country !== undefined) return evidence.username + " · " + evidence.country;
+  if (evidence.device !== undefined) return evidence.username + " · " + evidence.device;
   if (evidence.username) return evidence.username + " · " + evidence.source_ip;
   if (evidence.targeted_accounts !== undefined) return evidence.targeted_accounts + " accounts · " + evidence.source_ip;
   return finding.host;
@@ -150,7 +161,7 @@ function orderedFindings() {
 }
 
 function resetFilters() {
-  for (const id of ["severity-filter", "source-filter", "rule-filter"]) byId(id).value = "";
+  for (const id of ["severity-filter", "source-filter", "rule-filter", "technique-filter"]) byId(id).value = "";
 }
 
 function selectFinding(id) {
@@ -165,9 +176,11 @@ function renderFindings() {
   const severity = byId("severity-filter").value;
   const source = byId("source-filter").value;
   const rule = byId("rule-filter").value;
+  const technique = byId("technique-filter").value;
   const findings = orderedFindings().filter((item) =>
     (!severity || item.severity === severity) && (!source || item.source === source) &&
-    (!rule || item.rule_id === rule));
+    (!rule || item.rule_id === rule) && (!technique ||
+      (item.mitre_attack || []).some((mapping) => mapping.technique_id === technique)));
   setText("finding-count", formatNumber(findings.length) + " of " + formatNumber(data.findings.length) + " findings");
   const list = byId("finding-list");
   list.replaceChildren();
@@ -209,6 +222,17 @@ function description(finding) {
   if (finding.rule_id === "AUTH-003") {
     return "A success for " + evidence.username + " from " + evidence.source_ip + " followed at least " + formatNumber(evidence.failed_attempts) + " failures in the qualifying sequence.";
   }
+  if (finding.rule_id === "AUTH-004") {
+    return formatNumber(evidence.targeted_accounts) + " accounts received a total of " + formatNumber(evidence.failed_attempts) +
+      " failed attempts from " + evidence.source_ip + ", with at most " + evidence.observed_max_attempts_per_account + " attempts per account. Attempted passwords are not observed.";
+  }
+  if (finding.rule_id === "AUTH-005") {
+    return formatNumber(evidence.distinct_sources) + " reported source IPs generated " + formatNumber(evidence.failed_attempts) +
+      " failed attempts against " + evidence.username + " within the rolling window.";
+  }
+  if (finding.rule_id === "AUTH-006" || finding.rule_id === "AUTH-007") {
+    return evidence.interpretation;
+  }
   if (finding.rule_id === "FIM-001") {
     return "A baseline comparison observed a " + evidence.change_type.toLowerCase() + " file on " + finding.host + ". Compare the saved and current digests.";
   }
@@ -221,7 +245,7 @@ function description(finding) {
 function evidencePair(grid, label, value, wide = false) {
   if (value === undefined) return;
   const item = node("div", wide ? "wide" : "");
-  const representation = value === null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  const representation = value === null ? "—" : Array.isArray(value) ? value.join(", ") : String(value);
   item.append(node("dt", "", label), node("dd", "", representation));
   grid.append(item);
 }
@@ -245,15 +269,17 @@ function relatedEvents(finding) {
   const linked = [finding.finding_id, finding.evidence.authentication_finding_id, finding.evidence.integrity_finding_id];
   const evidenceTime = finding.evidence.successful_login;
   return data.events.filter((event) => {
-    if (!event.finding_ids.some((id) => linked.includes(id))) return false;
+    if (!event.finding_ids.some((id) => linked.includes(id)) &&
+        !(event.context_finding_ids || []).includes(finding.finding_id)) return false;
     return finding.source !== "correlation" || event.kind === "file_integrity" ||
       !evidenceTime || event.timestamp <= evidenceTime;
   });
 }
 
-function eventDescription(event) {
+function eventDescription(event, ruleId) {
   if (event.kind === "file_integrity") return event.change_type + " · " + event.path;
-  return titleCase(event.status) + " · " + event.username + " · " + event.source_ip;
+  const context = ruleId === "AUTH-006" ? " · " + event.country : ruleId === "AUTH-007" ? " · " + event.device : "";
+  return titleCase(event.status) + " · " + event.username + " · " + event.source_ip + context;
 }
 
 function renderDetail(finding) {
@@ -273,8 +299,13 @@ function renderDetail(finding) {
   evidencePair(grid, "Host", finding.host);
   evidencePair(grid, "Source IP", evidence.source_ip);
   evidencePair(grid, "Account", evidence.username);
+  evidencePair(grid, "Reported country", evidence.country);
+  evidencePair(grid, "Reported device ID", evidence.device);
   evidencePair(grid, "Failed attempts", evidence.failed_attempts);
   evidencePair(grid, "Targeted accounts", evidence.targeted_accounts);
+  evidencePair(grid, "Distinct source IPs", evidence.distinct_sources);
+  evidencePair(grid, "Source IPs", evidence.source_ips, true);
+  evidencePair(grid, "Highest attempts per account", evidence.observed_max_attempts_per_account);
   evidencePair(grid, "First failure (UTC)", evidence.first_failure);
   evidencePair(grid, "Last failure (UTC)", evidence.last_failure);
   evidencePair(grid, "Successful login (UTC)", evidence.successful_login);
@@ -282,8 +313,18 @@ function renderDetail(finding) {
   evidencePair(grid, "Window end", evidence.window_end);
   evidencePair(grid, "Window (minutes)", evidence.window_minutes);
   evidencePair(grid, "Rule threshold", evidence.threshold);
+  evidencePair(grid, "Account threshold", evidence.account_threshold);
+  evidencePair(grid, "Attempts per account limit", evidence.max_attempts_per_account);
+  evidencePair(grid, "Failure threshold", evidence.failure_threshold);
+  evidencePair(grid, "Source IP threshold", evidence.source_threshold);
   evidencePair(grid, "Episode start", evidence.episode_start);
   evidencePair(grid, "Episode end", evidence.episode_end);
+  evidencePair(grid, "Baseline lookback (days)", evidence.baseline_days);
+  evidencePair(grid, "Baseline minimum successes", evidence.baseline_min_successes);
+  evidencePair(grid, "Prior known successes", evidence.prior_known_successes);
+  evidencePair(grid, "Last known success (UTC)", evidence.last_known_success);
+  evidencePair(grid, "Baseline start (UTC)", evidence.baseline_start);
+  evidencePair(grid, "Previously reported values", evidence.prior_values, true);
   if (Array.isArray(evidence.successful_logins) && evidence.successful_logins.length > 1) {
     evidencePair(grid, "Qualifying successes", evidence.successful_logins, true);
   }
@@ -294,6 +335,14 @@ function renderDetail(finding) {
   evidencePair(grid, "Previous SHA-256", evidence.previous_sha256, true);
   evidencePair(grid, "Current SHA-256", evidence.current_sha256, true);
   content.append(grid);
+  if ((finding.mitre_attack || []).length) {
+    content.append(node("h4", "detail-subheading", "Potential ATT&CK techniques"));
+    const mappings = node("div", "mitre-list");
+    for (const mapping of finding.mitre_attack) {
+      mappings.append(node("span", "mitre-tag", mapping.technique_id + " · " + mapping.name));
+    }
+    content.append(mappings);
+  }
   if (finding.source === "correlation") {
     content.append(node("h4", "detail-subheading", "Related findings"));
     const links = node("div", "link-findings");
@@ -305,13 +354,18 @@ function renderDetail(finding) {
   content.append(node("h4", "detail-subheading", "Investigation timeline · " + formatNumber(events.length) + " events"));
   if (events.length) {
     const timeline = node("ol", "timeline");
+    timeline.tabIndex = 0;
+    timeline.setAttribute("aria-label", "Investigation timeline");
     for (const event of events) {
+      const isContext = (event.context_finding_ids || []).includes(finding.finding_id) &&
+        !event.finding_ids.includes(finding.finding_id);
       const item = node("li", "timeline-entry");
-      const dot = node("span", "timeline-dot " + (event.status || event.kind));
+      const dot = node("span", "timeline-dot " + (isContext ? "baseline-context" : (event.status || event.kind)));
       dot.setAttribute("aria-hidden", "true");
       const detail = node("div");
       detail.append(node("div", "timeline-time", event.timestamp + " UTC"),
-        node("div", "timeline-description", eventDescription(event)));
+        node("div", "timeline-description", eventDescription(event, finding.rule_id)));
+      if (isContext) detail.append(node("span", "context-label", "Prior successful baseline"));
       item.append(dot, detail);
       timeline.append(item);
     }
@@ -324,6 +378,8 @@ function renderDetail(finding) {
       "The scan timestamp does not establish when the change occurred or its cause."));
   } else if (finding.source === "file_integrity") {
     content.append(node("p", "detail-note", "The timestamp records when the scan observed the difference."));
+  } else if (finding.rule_id === "AUTH-006" || finding.rule_id === "AUTH-007") {
+    content.append(node("p", "detail-note", "The timeline includes at most five recent qualifying prior successes for context. The detector's baseline count reflects all eligible history."));
   }
 }
 
@@ -333,6 +389,7 @@ function renderEvents() {
   const events = [...data.events].reverse().filter((event) =>
     (!source || event.kind === source) && (!search || [
       event.timestamp, event.username, event.source_ip, event.host, event.path, event.change_type, event.status,
+      event.country, event.device,
     ].filter(Boolean).join(" ").toLowerCase().includes(search)));
   const maximumPage = Math.max(0, Math.ceil(events.length / PAGE_SIZE) - 1);
   eventPage = Math.min(eventPage, maximumPage);
@@ -344,11 +401,15 @@ function renderEvents() {
     const row = node("tr");
     const eventCell = node("td");
     eventCell.append(badge(event.status || "file_integrity", event.status ? titleCase(event.status) : event.change_type));
+    if (!event.finding_ids.length && (event.context_finding_ids || []).length) {
+      eventCell.append(node("span", "event-context-label", "Baseline context"));
+    }
     const hash = event.current_sha256 || event.previous_sha256;
     row.append(
       node("td", "", event.timestamp), eventCell,
       node("td", "", event.username || event.path), node("td", "", event.host),
-      node("td", "", event.source_ip || (hash ? "SHA-256 " + hash.slice(0, 12) + "…" : "Baseline scan")),
+      node("td", "", event.source_ip ? event.source_ip + " · " + event.country + " · " + event.device :
+        (hash ? "SHA-256 " + hash.slice(0, 12) + "…" : "Baseline scan")),
     );
     body.append(row);
   }
@@ -376,12 +437,15 @@ function initialize() {
     data.findings.some((finding) => finding.severity === severity)), titleCase);
   fillFilter("source-filter", [...new Set(data.findings.map((finding) => finding.source))], (value) => sourceNames[value]);
   fillFilter("rule-filter", [...new Set(data.findings.map((finding) => finding.rule_id))].sort(), (value) => value);
+  const techniques = new Map(data.findings.flatMap((finding) => (finding.mitre_attack || [])
+    .map((mapping) => [mapping.technique_id, mapping.name])));
+  fillFilter("technique-filter", [...techniques.keys()].sort(), (id) => id + " · " + techniques.get(id));
   selectedId = orderedFindings().find((finding) => finding.source === "correlation")?.finding_id || null;
   renderFindings();
   renderEvents();
   byId("chart-failed").addEventListener("click", () => renderChart("failed"));
   byId("chart-total").addEventListener("click", () => renderChart("total"));
-  for (const id of ["severity-filter", "source-filter", "rule-filter"]) {
+  for (const id of ["severity-filter", "source-filter", "rule-filter", "technique-filter"]) {
     byId(id).addEventListener("change", renderFindings);
   }
   byId("reset-filters").addEventListener("click", () => { resetFilters(); renderFindings(); });

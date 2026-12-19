@@ -6,6 +6,7 @@ from pathlib import Path
 
 OUTPUT = Path(__file__).resolve().parents[1] / "data" / "authentication_logs.csv"
 DEMO_HOST = "auth-server-01"
+ADVANCED_HOST = "auth-advanced-01"
 
 USERS = [
     "admin", "daniyal", "jsmith", "achen", "mgarcia",
@@ -135,7 +136,43 @@ def suspicious_login_events(start):
     return events
 
 
-def generate_logs(normal_count=50000, *, output=OUTPUT, seed=42):
+def advanced_scenario_events():
+    """Add independent advanced-rule fixtures to the original synthetic profile."""
+    events = []
+
+    def add(timestamp, username, source_ip, status, label, *, country="Canada", device="linux"):
+        events.append({
+            "timestamp": timestamp.isoformat(sep=" "), "username": username,
+            "source_ip": source_ip, "country": country, "event_type": "login",
+            "status": status, "device": device, "attack_type": label, "host": ADVANCED_HOST,
+        })
+
+    spray_start = datetime(2026, 8, 13, 1, 58)
+    for index in range(8):
+        for attempt in range(1 + index % 2):
+            add(spray_start + timedelta(seconds=index * 35 + attempt * 5), f"spray-user-{index}",
+                "192.0.2.50", "failed", "password_spraying")
+
+    distributed_start = datetime(2026, 8, 14, 5)
+    for index in range(6):
+        add(distributed_start + timedelta(seconds=index * 20), "distributed-target",
+            f"198.51.100.{50 + index}", "failed", "distributed_guessing")
+
+    for index in range(6):
+        add(datetime(2026, 8, 2 + index, 9), "analyst-demo", "192.0.2.60",
+            "success", "normal", device="demo-device-01")
+
+    add(datetime(2026, 8, 18, 4), "analyst-demo", "192.0.2.61", "success", "unusual_country",
+        country="Japan", device="demo-device-01")
+    add(datetime(2026, 8, 19, 5), "analyst-demo", "192.0.2.62", "success", "unfamiliar_device",
+        device="demo-device-02")
+    # A repeat from the new country and identifier should no longer be first-seen.
+    add(datetime(2026, 8, 19, 5, 10), "analyst-demo", "192.0.2.62", "success", "normal",
+        country="Japan", device="demo-device-02")
+    return events
+
+
+def generate_logs(normal_count=50000, *, output=OUTPUT, seed=42, advanced=False):
     if type(normal_count) is not int or normal_count < 0:
         raise ValueError("normal_count must be a nonnegative integer.")
     rng = random.Random(seed)
@@ -151,6 +188,9 @@ def generate_logs(normal_count=50000, *, output=OUTPUT, seed=42):
 
     for event in events:
         event["host"] = DEMO_HOST
+
+    if advanced:
+        events += advanced_scenario_events()
 
     events.sort(key=lambda event: event["timestamp"])
 
@@ -169,10 +209,11 @@ def main(argv=None, *, cwd_defaults=False):
     parser = argparse.ArgumentParser(description="Generate synthetic authentication events.")
     parser.add_argument("--normal-count", type=int, default=50000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--advanced", action="store_true", help="Add synthetic scenarios for advanced authentication rules.")
     parser.add_argument("--output", type=Path, default=Path.cwd() / "data/authentication_logs.csv" if cwd_defaults else OUTPUT)
     args = parser.parse_args(argv)
     try:
-        generate_logs(args.normal_count, output=args.output, seed=args.seed)
+        generate_logs(args.normal_count, output=args.output, seed=args.seed, advanced=args.advanced)
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
 
