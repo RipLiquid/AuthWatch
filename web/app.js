@@ -53,21 +53,20 @@ function renderOverview() {
   const overview = data.overview;
   const date = data.dataset;
   const advanced = date.profile === "advanced";
-  setText("dataset-profile", advanced ? "Advanced synthetic investigation environment" : "Classic synthetic investigation environment");
-  setText("sidebar-profile", advanced ? "Advanced synthetic lab" : "Classic synthetic lab");
+  setText("dataset-profile", advanced ? "Advanced synthetic dataset" : "Classic synthetic dataset");
   const year = date.end.slice(0, 4);
   setText("date-range", displayDate(date.start) + " – " + displayDate(date.end) + ", " + year);
   setText("metric-auth", formatNumber(overview.authentication_events));
   setText("metric-auth-note", formatNumber(overview.successful) + " successful sign-ins");
   setText("metric-failed", formatNumber(overview.failed));
-  setText("metric-failed-note", (100 * overview.failed / overview.authentication_events).toFixed(2) + "% of authentication events");
+  setText("metric-failed-note", (100 * overview.failed / overview.authentication_events).toFixed(2) + "% failure rate");
   setText("metric-findings", formatNumber(overview.findings));
   const high = data.findings.filter((item) => ["high", "critical"].includes(item.severity)).length;
-  setText("metric-findings-note", formatNumber(high) + " high or critical severity");
+  setText("metric-findings-note", formatNumber(high) + " high or critical");
   if (high > 0) byId("metric-findings-note").classList.add("emphasis");
   setText("metric-integrity", formatNumber(overview.integrity_events));
   const monitored = overview.integrity_hosts;
-  setText("metric-integrity-note", formatNumber(monitored) + " monitored synthetic host" + (monitored === 1 ? "" : "s"));
+  setText("metric-integrity-note", formatNumber(monitored) + " monitored host" + (monitored === 1 ? "" : "s"));
 
   const body = byId("daily-data");
   for (const day of overview.daily) {
@@ -172,6 +171,14 @@ function selectFinding(id) {
   renderDetail(data.findings.find((item) => item.finding_id === id));
 }
 
+function focusEvidence() {
+  const panel = byId("finding-details");
+  panel.focus({preventScroll: true});
+  if (window.matchMedia("(max-width: 1120px)").matches) {
+    panel.scrollIntoView({block: "start"});
+  }
+}
+
 function renderFindings() {
   const severity = byId("severity-filter").value;
   const source = byId("source-filter").value;
@@ -259,8 +266,7 @@ function linkFinding(content, id, label) {
     resetFilters();
     selectedId = linked.finding_id;
     renderFindings();
-    const row = [...byId("finding-list").children].find((item) => item.dataset.findingId === selectedId);
-    if (row) row.focus();
+    focusEvidence();
   });
   content.append(button);
 }
@@ -284,15 +290,26 @@ function eventDescription(event, ruleId) {
 
 function renderDetail(finding) {
   const content = byId("detail-content");
+  const selectedLink = byId("selected-evidence-link");
   content.replaceChildren();
+  selectedLink.hidden = !finding;
   if (!finding) {
     content.append(node("p", "empty-state", "Select a finding to inspect its evidence."));
     return;
   }
   const evidence = finding.evidence;
-  const eyebrow = node("div", "detail-eyebrow");
-  eyebrow.append(node("span", "", finding.rule_id), badge(finding.severity), node("span", "", sourceNames[finding.source]));
-  content.append(eyebrow, node("h3", "detail-title", ruleNames[finding.rule_id] || finding.rule_id),
+  const title = ruleNames[finding.rule_id] || finding.rule_id;
+  selectedLink.textContent = "View selected finding ↓";
+  selectedLink.setAttribute("aria-label", "View evidence for " + title);
+  const back = node("button", "back-to-findings", "↑ Back to findings");
+  back.type = "button";
+  back.addEventListener("click", () => {
+    const row = [...byId("finding-list").children].find((item) => item.dataset.findingId === selectedId);
+    if (row) row.focus();
+  });
+  const meta = node("div", "detail-meta");
+  meta.append(node("span", "", finding.rule_id), badge(finding.severity), node("span", "", sourceNames[finding.source]));
+  content.append(back, node("h3", "detail-title", title), meta,
     node("p", "detail-summary", finding.timestamp + " UTC · " + finding.host),
     node("p", "detail-description", description(finding)));
   const grid = node("dl", "evidence-grid");
@@ -334,6 +351,16 @@ function renderDetail(finding) {
   evidencePair(grid, "Change type", evidence.change_type);
   evidencePair(grid, "Previous SHA-256", evidence.previous_sha256, true);
   evidencePair(grid, "Current SHA-256", evidence.current_sha256, true);
+  let unpaired = null;
+  for (const field of grid.children) {
+    if (field.classList.contains("wide")) {
+      if (unpaired) unpaired.classList.add("wide");
+      unpaired = null;
+    } else {
+      unpaired = unpaired ? null : field;
+    }
+  }
+  if (unpaired) unpaired.classList.add("wide");
   content.append(grid);
   if ((finding.mitre_attack || []).length) {
     content.append(node("h4", "detail-subheading", "Potential ATT&CK techniques"));
@@ -436,7 +463,8 @@ function initialize() {
   fillFilter("severity-filter", Object.keys(severityOrder).filter((severity) =>
     data.findings.some((finding) => finding.severity === severity)), titleCase);
   fillFilter("source-filter", [...new Set(data.findings.map((finding) => finding.source))], (value) => sourceNames[value]);
-  fillFilter("rule-filter", [...new Set(data.findings.map((finding) => finding.rule_id))].sort(), (value) => value);
+  fillFilter("rule-filter", [...new Set(data.findings.map((finding) => finding.rule_id))].sort(),
+    (value) => value + " · " + (ruleNames[value] || value));
   const techniques = new Map(data.findings.flatMap((finding) => (finding.mitre_attack || [])
     .map((mapping) => [mapping.technique_id, mapping.name])));
   fillFilter("technique-filter", [...techniques.keys()].sort(), (id) => id + " · " + techniques.get(id));
@@ -449,13 +477,25 @@ function initialize() {
     byId(id).addEventListener("change", renderFindings);
   }
   byId("reset-filters").addEventListener("click", () => { resetFilters(); renderFindings(); });
+  byId("selected-evidence-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    focusEvidence();
+  });
   byId("event-search").addEventListener("input", () => { eventPage = 0; renderEvents(); });
   byId("event-source").addEventListener("change", () => { eventPage = 0; renderEvents(); });
   byId("previous-events").addEventListener("click", () => { eventPage -= 1; renderEvents(); });
   byId("next-events").addEventListener("click", () => { eventPage += 1; renderEvents(); });
+  const navigationLinks = [...document.querySelectorAll(".nav-link")];
+  const navigationSections = navigationLinks.map((link) => byId(link.hash.slice(1)));
   function updateNavigation() {
-    const active = location.hash || "#overview";
-    for (const link of document.querySelectorAll(".nav-link")) {
+    const documentHeight = document.documentElement.scrollHeight;
+    const atEnd = window.scrollY + window.innerHeight >= documentHeight - 3;
+    let activeSection = navigationSections[0];
+    for (const section of navigationSections) {
+      if (section.getBoundingClientRect().top <= 120 || atEnd) activeSection = section;
+    }
+    const active = "#" + activeSection.id;
+    for (const link of navigationLinks) {
       const selected = link.getAttribute("href") === active;
       link.classList.toggle("active", selected);
       if (selected) link.setAttribute("aria-current", "location");
@@ -464,6 +504,26 @@ function initialize() {
   }
   updateNavigation();
   window.addEventListener("hashchange", updateNavigation);
+  let navigationFrame = null;
+  window.addEventListener("scroll", () => {
+    if (navigationFrame !== null) return;
+    navigationFrame = window.requestAnimationFrame(() => {
+      navigationFrame = null;
+      updateNavigation();
+    });
+  }, {passive: true});
+  if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const section = document.querySelector(".reveal-once");
+    if (section) {
+      const reveal = new IntersectionObserver((entries, observer) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          section.classList.add("is-revealed");
+          observer.disconnect();
+        }
+      }, {threshold: .08});
+      reveal.observe(section);
+    }
+  }
 }
 
 initialize();
