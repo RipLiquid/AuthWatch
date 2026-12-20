@@ -487,6 +487,30 @@ function initialize() {
   byId("next-events").addEventListener("click", () => { eventPage += 1; renderEvents(); });
   const navigationLinks = [...document.querySelectorAll(".nav-link")];
   const navigationSections = navigationLinks.map((link) => byId(link.hash.slice(1)));
+  const pageMenu = byId("page-menu");
+  const compactNavigation = window.matchMedia("(max-width: 960px)");
+  function updateMenuLayout() { pageMenu.open = !compactNavigation.matches; }
+  updateMenuLayout();
+  compactNavigation.addEventListener("change", updateMenuLayout);
+  for (const link of navigationLinks) {
+    link.addEventListener("click", () => {
+      if (compactNavigation.matches) {
+        pageMenu.open = false;
+        const section = byId(link.hash.slice(1));
+        section.tabIndex = -1;
+        section.focus({preventScroll: true});
+      }
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (compactNavigation.matches && pageMenu.open && !pageMenu.contains(event.target)) pageMenu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && compactNavigation.matches && pageMenu.open) {
+      pageMenu.open = false;
+      pageMenu.querySelector("summary").focus();
+    }
+  });
   function updateNavigation() {
     const documentHeight = document.documentElement.scrollHeight;
     const atEnd = window.scrollY + window.innerHeight >= documentHeight - 3;

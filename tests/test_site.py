@@ -205,6 +205,16 @@ class TestExplorerSite(unittest.TestCase):
         self.assertIn("downloads/integrity_events.jsonl", markup.downloads)
         self.assertIn("downloads/findings.json", markup.downloads)
 
+    def test_top_navigation_and_github_mark(self):
+        markup = (self.site / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<header class="site-header">', markup)
+        self.assertIn('id="page-menu"', markup)
+        self.assertNotIn('class="sidebar"', markup)
+        self.assertIn('href="https://github.com/RipLiquid/AuthWatch" aria-label="GitHub repository"', markup)
+        self.assertIn('<svg class="github-mark"', markup)
+        for section in ("overview", "investigate", "events", "reports"):
+            self.assertIn(f'href="#{section}" class="nav-link', markup)
+
     def test_build_refuses_unrelated_existing_files(self):
         destination = Path(self.temporary.name) / "unrelated"
         destination.mkdir()
