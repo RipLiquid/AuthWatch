@@ -8,7 +8,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from tools.build_site import BASELINE_CONTEXT_LIMIT, BASELINE_FIELDS, PUBLIC_FILES, build_site
+from tools.build_site import BASELINE_CONTEXT_LIMIT, BASELINE_FIELDS, FONT_ASSETS, PUBLIC_FILES, build_site
 
 
 class SiteMarkup(HTMLParser):
@@ -159,7 +159,35 @@ class TestExplorerSite(unittest.TestCase):
         self.assertIn("--accent-text: #a8c1ff;", styles)
         for old_accent in ("#50e1c3", "#183c3d", "#153038", "#55d9c4", "#287e83", "#56c7bf"):
             self.assertNotIn(old_accent, styles)
-        self.assertIn(".badge.success { color: var(--success);", styles)
+        self.assertRegex(styles, r"\.badge\.success\s*\{[^}]*color:\s*var\(--success\)")
+
+    def test_bundled_typography_and_licenses(self):
+        source = Path(__file__).resolve().parents[1] / "web"
+        for name in FONT_ASSETS:
+            with self.subTest(asset=name):
+                asset = (self.site / name).read_bytes()
+                if name.endswith(".woff2"):
+                    self.assertEqual(asset, (source / name).read_bytes())
+                    self.assertTrue(asset.startswith(b"wOF2"))
+                else:
+                    self.assertEqual(asset.decode("utf-8"), (source / name).read_text(encoding="utf-8"))
+                    self.assertNotIn(b"\r\n", asset)
+                    self.assertIn("SIL Open Font License, Version 1.1", asset.decode("utf-8"))
+
+        styles = (self.site / "styles.css").read_text(encoding="utf-8").lower()
+        self.assertRegex(styles, r"font-family:\s*['\"]?space grotesk['\"]?")
+        self.assertRegex(styles, r"font-family:\s*['\"]?manrope['\"]?")
+        for name in ("space-grotesk.woff2", "manrope.woff2"):
+            self.assertRegex(styles, rf"url\(\s*['\"]?(?:\./)?fonts/{name}")
+
+    def test_design_uses_flat_surfaces_and_reduced_motion(self):
+        styles = (self.site / "styles.css").read_text(encoding="utf-8").lower()
+        for token in ("--paper:", "--ink:", "--surface:", "--accent:"):
+            self.assertIn(token, styles)
+        self.assertNotRegex(styles, r"(?:linear|radial|conic)-gradient\(")
+        self.assertNotIn("backdrop-filter", styles)
+        self.assertNotIn("box-shadow", styles)
+        self.assertIn("prefers-reduced-motion: reduce", styles)
 
     def test_html_uses_only_bundled_assets_and_accessible_targets(self):
         markup = SiteMarkup()
@@ -185,6 +213,15 @@ class TestExplorerSite(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected file"):
             build_site(destination)
         self.assertEqual(unrelated.read_text(encoding="utf-8"), "preserve this file")
+
+    def test_build_refuses_unlisted_font_files(self):
+        destination = Path(self.temporary.name) / "unknown-font"
+        (destination / "fonts").mkdir(parents=True)
+        extra = destination / "fonts" / "unlisted.woff2"
+        extra.write_bytes(b"preserve this file")
+        with self.assertRaisesRegex(ValueError, "Unexpected file"):
+            build_site(destination)
+        self.assertEqual(extra.read_bytes(), b"preserve this file")
 
     def test_repeated_build_is_deterministic(self):
         hashes = {name: hashlib.sha256((self.site / name).read_bytes()).hexdigest() for name in PUBLIC_FILES}

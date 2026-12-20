@@ -7,4 +7,6 @@ recursive-include sql *.sql
 recursive-include tests *.py
 recursive-include tools *.py
 recursive-include web *.html *.css *.js
+include web/fonts/space-grotesk.woff2 web/fonts/space-grotesk-OFL.txt
+include web/fonts/manrope.woff2 web/fonts/manrope-OFL.txt
 global-exclude *.py[cod]

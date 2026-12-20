@@ -15,82 +15,87 @@
   <a class="skip-link" href="#main">Skip to dashboard</a>
   <aside class="sidebar">
     <a class="brand" href="#overview" aria-label="AuthWatch overview">
-      <span class="brand-mark" aria-hidden="true"><span></span></span>
+      <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+        <path d="M3 13V3h10M23 3h10v10M33 23v10H23M13 33H3V23" stroke="currentColor" stroke-width="2.5"/>
+        <path d="M8 19h6l4-8 4 14 4-6h2" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+      </svg>
       <span><strong>AuthWatch</strong><small>SOC Explorer</small></span>
     </a>
     <nav class="primary-nav" aria-label="Dashboard">
-      <a href="#overview" class="nav-link active"><span class="nav-icon" aria-hidden="true">▦</span>Overview</a>
-      <a href="#investigate" class="nav-link"><span class="nav-icon" aria-hidden="true">◎</span>Investigations</a>
-      <a href="#events" class="nav-link"><span class="nav-icon" aria-hidden="true">≡</span>Event explorer</a>
-      <a href="#reports" class="nav-link"><span class="nav-icon" aria-hidden="true">↓</span>Reports &amp; methods</a>
+      <a href="#overview" class="nav-link active">Overview</a>
+      <a href="#investigate" class="nav-link">Investigations</a>
+      <a href="#events" class="nav-link">Event explorer</a>
+      <a href="#reports" class="nav-link">Reports &amp; methods</a>
     </nav>
-    <div class="sidebar-note">
-      <span class="status-dot" aria-hidden="true"></span>
-      <div><strong id="sidebar-profile">Synthetic lab</strong><p>Offline dataset · UTC</p></div>
-    </div>
+    <a class="sidebar-link" href="https://github.com/RipLiquid/AuthWatch">GitHub repository <span aria-hidden="true">↗</span></a>
   </aside>
 
   <main id="main" class="main-content">
-    <noscript><p class="error-banner">Enable JavaScript to explore the bundled synthetic data. The source reports are still available in Reports &amp; methods.</p></noscript>
+    <noscript><p class="error-banner">Enable JavaScript to explore the bundled dataset. Source reports are available below.</p></noscript>
     <div id="load-error" class="error-banner" role="alert" hidden>The bundled dataset could not be loaded. Run the site build and open the generated index.html.</div>
-    <header class="page-header" id="overview">
+
+    <header class="page-header intro-step intro-first" id="overview">
       <div>
-        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span><span id="dataset-profile">Synthetic investigation environment</span></p>
         <h1>Security overview</h1>
-        <p class="subtitle">Authentication activity, file changes and correlated findings.</p>
+        <p class="dataset-context"><span id="dataset-profile">Synthetic dataset</span><span class="context-separator" aria-hidden="true">·</span><span id="date-range">Loading…</span><span class="context-separator" aria-hidden="true">·</span><span>UTC</span></p>
       </div>
-      <div class="header-actions">
-        <div class="date-range"><span>DATASET PERIOD · UTC</span><strong id="date-range">Loading…</strong></div>
-        <a class="button primary-button" href="#reports">Download reports <span aria-hidden="true">↓</span></a>
-      </div>
+      <a class="button primary-button" href="#reports">Download reports <span aria-hidden="true">↓</span></a>
     </header>
 
-    <section class="kpi-grid" aria-label="Security metrics">
-      <article class="metric-card">
-        <div class="metric-top"><span>Authentication events</span><span class="metric-icon" aria-hidden="true">↗</span></div>
-        <strong id="metric-auth">—</strong><span id="metric-auth-note" class="metric-note"></span>
+    <section class="kpi-grid intro-step intro-second" aria-label="Security metrics">
+      <article class="metric-card metric-primary">
+        <span class="metric-label">Authentication events</span>
+        <strong id="metric-auth">—</strong>
+        <span id="metric-auth-note" class="metric-note"></span>
       </article>
       <article class="metric-card">
-        <div class="metric-top"><span>Failed sign-ins</span><span class="metric-icon warn-icon" aria-hidden="true">!</span></div>
-        <strong id="metric-failed">—</strong><span id="metric-failed-note" class="metric-note"></span>
+        <span class="metric-label">Failed sign-ins</span>
+        <strong id="metric-failed">—</strong>
+        <span id="metric-failed-note" class="metric-note"></span>
       </article>
       <article class="metric-card">
-        <div class="metric-top"><span>Detection findings</span><span class="metric-icon severe-icon" aria-hidden="true">◎</span></div>
-        <strong id="metric-findings">—</strong><span id="metric-findings-note" class="metric-note"></span>
+        <span class="metric-label">Detection findings</span>
+        <strong id="metric-findings">—</strong>
+        <span id="metric-findings-note" class="metric-note"></span>
       </article>
       <article class="metric-card">
-        <div class="metric-top"><span>File integrity changes</span><span class="metric-icon" aria-hidden="true">▤</span></div>
-        <strong id="metric-integrity">—</strong><span id="metric-integrity-note" class="metric-note"></span>
+        <span class="metric-label">File changes</span>
+        <strong id="metric-integrity">—</strong>
+        <span id="metric-integrity-note" class="metric-note"></span>
       </article>
     </section>
 
-    <section class="overview-grid" aria-label="Authentication trends">
+    <section class="overview-grid intro-step intro-third" aria-label="Authentication trends">
       <article class="panel trend-panel">
         <div class="panel-heading">
-          <div><h2>Authentication activity</h2><p>Daily events across the synthetic dataset</p></div>
+          <h2>Authentication activity</h2>
           <div class="segmented" aria-label="Chart metric">
             <button id="chart-failed" type="button" aria-pressed="true">Failed</button>
             <button id="chart-total" type="button" aria-pressed="false">All events</button>
           </div>
         </div>
         <div class="chart" id="trend-chart" role="img" aria-label="Daily failed authentication event counts"></div>
-        <div class="chart-key"><span class="legend-dot" aria-hidden="true"></span><span id="chart-key-label">Failed sign-ins</span><span class="chart-timezone">All times in UTC</span></div>
+        <div class="chart-key"><span class="legend-dot" aria-hidden="true"></span><span id="chart-key-label">Failed sign-ins</span><span class="chart-timezone">Daily counts · UTC</span></div>
         <details class="data-details">
-          <summary>View daily data table</summary>
+          <summary>Daily data table</summary>
           <table class="compact-table"><thead><tr><th scope="col">Date</th><th scope="col">Successful</th><th scope="col">Failed</th><th scope="col">Total</th></tr></thead><tbody id="daily-data"></tbody></table>
         </details>
       </article>
       <article class="panel sources-panel">
-        <div class="panel-heading"><div><h2>Failed sign-in sources</h2><p>Source IPs, ordered by failure count</p></div></div>
+        <div class="panel-heading"><h2>Failed sign-in sources</h2></div>
+        <div class="source-head" aria-hidden="true"><span>Source IP</span><span>Failures</span></div>
         <div id="failure-sources" class="sources-list"></div>
-        <p class="chart-footnote">Volume alone does not establish malicious activity. Review behavior and context in investigations.</p>
+        <p class="chart-footnote">Use the investigation queue to review activity and context behind these counts.</p>
       </article>
     </section>
 
-    <section id="investigate" class="investigation-section">
-      <div class="section-heading"><div><h2>Investigation queue</h2><p>Findings generated by the AuthWatch detection pipeline.</p></div><span class="subtle-label" id="finding-count" aria-live="polite"></span></div>
+    <section id="investigate" class="investigation-section reveal-once">
+      <div class="section-heading">
+        <h2>Investigations</h2>
+        <span class="subtle-label" id="finding-count" aria-live="polite"></span>
+      </div>
       <div class="investigation-grid">
-        <div class="panel queue-panel">
+        <div class="queue-panel">
           <div class="filter-row" aria-label="Finding filters">
             <label>Severity<select id="severity-filter"><option value="">All severities</option></select></label>
             <label>Source<select id="source-filter"><option value="">All sources</option></select></label>
@@ -98,19 +103,23 @@
             <label>ATT&amp;CK technique<select id="technique-filter"><option value="">All techniques</option></select></label>
             <button id="reset-filters" type="button" class="button quiet-button">Reset</button>
           </div>
+          <a id="selected-evidence-link" class="selected-evidence-link" href="#finding-details" hidden>Selected finding evidence ↓</a>
           <div id="finding-list" class="finding-list" aria-label="Detection findings"></div>
         </div>
-        <article class="panel evidence-panel" id="finding-details" aria-label="Selected finding evidence">
+        <article class="evidence-panel" id="finding-details" aria-label="Selected finding evidence" tabindex="-1">
           <div id="detail-content" aria-live="polite"><p class="empty-state">Select a finding to inspect its evidence.</p></div>
         </article>
       </div>
     </section>
 
     <section class="events-section" id="events">
-      <div class="section-heading"><div><h2>Event explorer</h2><p>Finding-linked events, recent baseline context and file integrity observations.</p></div><a class="text-link" href="downloads/authentication_logs.csv" download>All authentication events (CSV) ↓</a></div>
+      <div class="section-heading">
+        <h2>Event explorer</h2>
+        <a class="text-link" href="downloads/authentication_logs.csv" download>All authentication events (CSV) ↓</a>
+      </div>
       <article class="panel event-panel">
         <div class="event-filter-row">
-          <label class="search-label">Search events<input id="event-search" type="search" placeholder="Search IP, account, host, path, country, device…" autocomplete="off"></label>
+          <label class="search-label">Search events<input id="event-search" type="search" placeholder="IP, account, host, path, country or device" autocomplete="off"></label>
           <label>Event source<select id="event-source"><option value="">All sources</option><option value="authentication">Authentication</option><option value="file_integrity">File integrity</option></select></label>
         </div>
         <div class="table-scroll" tabindex="0" aria-label="Matching events table">
@@ -121,18 +130,22 @@
     </section>
 
     <section class="reports-section" id="reports">
-      <div class="section-heading"><div><h2>Reports &amp; methods</h2><p>Download the exact synthetic inputs and generated detection report.</p></div></div>
-      <div class="downloads-grid">
-        <a class="panel download-card" href="downloads/authentication_logs.csv" download><span class="download-type">CSV</span><strong>Authentication logs</strong><span>All synthetic sign-in records</span><span class="download-arrow" aria-hidden="true">↓</span></a>
-        <a class="panel download-card" href="downloads/integrity_events.jsonl" download><span class="download-type">JSONL</span><strong>File integrity events</strong><span>Observed changes and SHA-256 values</span><span class="download-arrow" aria-hidden="true">↓</span></a>
-        <a class="panel download-card" href="downloads/findings.json" download><span class="download-type">JSON</span><strong>Detection findings</strong><span>Rules, severity and linked evidence</span><span class="download-arrow" aria-hidden="true">↓</span></a>
-      </div>
-      <div class="panel methods-panel">
-        <div><h3>How to read this dashboard</h3><p>Every displayed count comes from a fresh run of the AuthWatch synthetic demo. The Explorer bundles a static, read-only dataset so investigations work locally without an account, Splunk installation or internet connection.</p><p>File integrity timestamps are scan observations. A correlated change on the same host is evidence to investigate and does not establish the moment of modification or causation. Authentication findings reflect configured detector windows and thresholds. ATT&amp;CK technique mappings describe possible behavior, with no assertion of attribution.</p></div>
-        <div><h3>Reproduce the evidence</h3><p>The <a href="https://github.com/RipLiquid/AuthWatch">AuthWatch repository</a> contains the Python generator, SQLite analysis, HashGuard integration and detection tests. The generated <a href="manifest.json" download>artifact manifest</a> records SHA-256 checksums of the published files.</p><p>Source IPs and accounts are synthetic. The Event explorer includes finding-linked events; the complete authentication export is available above for independent analysis.</p></div>
+      <div class="section-heading"><h2>Reports &amp; methods</h2></div>
+      <div class="report-layout">
+        <div class="downloads-grid" aria-label="Download synthetic data">
+          <a class="download-card" href="downloads/authentication_logs.csv" download><span class="download-type">CSV</span><span class="download-description"><strong>Authentication logs</strong><span>Complete synthetic sign-in dataset</span></span><span class="download-arrow" aria-hidden="true">↓</span></a>
+          <a class="download-card" href="downloads/integrity_events.jsonl" download><span class="download-type">JSONL</span><span class="download-description"><strong>File integrity events</strong><span>Observed changes and SHA-256 values</span></span><span class="download-arrow" aria-hidden="true">↓</span></a>
+          <a class="download-card" href="downloads/findings.json" download><span class="download-type">JSON</span><span class="download-description"><strong>Detection findings</strong><span>Rules, severity and linked evidence</span></span><span class="download-arrow" aria-hidden="true">↓</span></a>
+        </div>
+        <div class="methods-panel">
+          <h3>About the evidence</h3>
+          <p>Every count comes from the generated synthetic lab. The Explorer includes finding-linked events and recent baseline context; the full sign-in export is available alongside it.</p>
+          <p>File timestamps record when scans observed a change. Correlations and potential ATT&amp;CK associations are signals for analyst review.</p>
+          <p><a href="https://github.com/RipLiquid/AuthWatch">Reproduce the lab</a> · <a href="manifest.json" download>Download checksum manifest</a></p>
+        </div>
       </div>
     </section>
-    <footer class="page-footer"><span>AuthWatch · RipLiquid</span><span>Synthetic data for security analysis and education.</span></footer>
+    <footer class="page-footer"><span>AuthWatch · RipLiquid</span><a href="https://github.com/RipLiquid/AuthWatch">Project documentation</a></footer>
   </main>
 </body>
 </html>

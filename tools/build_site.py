@@ -22,8 +22,13 @@ AUTH_FIELDS = (
     "status", "device", "attack_type", "host",
 )
 ASSETS = ("index.html", "styles.css", "app.js")
+FONT_ASSETS = (
+    "fonts/space-grotesk.woff2", "fonts/space-grotesk-OFL.txt",
+    "fonts/manrope.woff2", "fonts/manrope-OFL.txt",
+)
+PUBLIC_DIRECTORIES = frozenset({"downloads", "fonts"})
 PUBLIC_FILES = frozenset({
-    *ASSETS, "data.js", ".nojekyll", "manifest.json",
+    *ASSETS, *FONT_ASSETS, "data.js", ".nojekyll", "manifest.json",
     "downloads/authentication_logs.csv",
     "downloads/integrity_events.jsonl",
     "downloads/findings.json",
@@ -286,7 +291,7 @@ def verify_destination(directory):
             require(not linked(path), "Build destination must not contain symbolic links or reparse points")
             relative = path.relative_to(directory).as_posix()
             if path.is_dir():
-                require(relative == "downloads", f"Unexpected directory in build destination: {relative}")
+                require(relative in PUBLIC_DIRECTORIES, f"Unexpected directory in build destination: {relative}")
             else:
                 require(relative in PUBLIC_FILES, f"Unexpected file in build destination: {relative}")
 
@@ -323,6 +328,13 @@ def build_site(output_dir=DEFAULT_OUTPUT, *, advanced=True):
             for name in ASSETS:
                 source = (ROOT / "web" / name).read_text(encoding="utf-8")
                 (stage / name).write_text(source, encoding="utf-8", newline="\n")
+            (stage / "fonts").mkdir()
+            for name in FONT_ASSETS:
+                source = ROOT / "web" / name
+                if source.suffix == ".woff2":
+                    (stage / name).write_bytes(source.read_bytes())
+                else:
+                    (stage / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
             (stage / ".nojekyll").write_bytes(b"")
             encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
             encoded = encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
@@ -346,7 +358,8 @@ def build_site(output_dir=DEFAULT_OUTPUT, *, advanced=True):
 
             verify_destination(destination)
             destination.mkdir(exist_ok=True)
-            (destination / "downloads").mkdir(exist_ok=True)
+            for directory in PUBLIC_DIRECTORIES:
+                (destination / directory).mkdir(exist_ok=True)
             for name in sorted(PUBLIC_FILES):
                 (stage / name).replace(destination / name)
     print(f"Built synthetic SOC Explorer: {destination}")

@@ -35,9 +35,9 @@ Daily aggregates and failed-source totals use every generated authentication eve
 
 ## Publication
 
-The builder invokes the integrated synthetic demo in an isolated temporary directory and packages only the three static UI assets, generated aggregate/evidence data, three explicitly allowlisted synthetic downloads, and the manifest. There is no input option for external event files. The local project `data/` directory, database, baseline, monitored directory, absolute machine paths, and repository source tree are excluded.
+The builder invokes the integrated synthetic demo in an isolated temporary directory and packages only the static UI, its bundled font files and licenses, generated aggregate/evidence data, three explicitly allowlisted synthetic downloads, and the manifest. There is no input option for external event files. The local project `data/` directory, database, baseline, monitored directory, absolute machine paths, and repository source tree are excluded.
 
-The browser works without third-party scripts, styles, fonts, services or telemetry. A restrictive Content Security Policy allows only the bundled scripts and styles and prohibits network connections. The manifest records SHA-256 checksums of the public files for reproducibility.
+The Explorer uses locally bundled Space Grotesk and Manrope, as used in ORGANized-Records, with the shared ARCES blue accent. Both fonts retain their SIL Open Font License texts in `web/fonts/`. A restrictive Content Security Policy permits the bundled scripts, styles and fonts and prohibits network connections. The manifest records SHA-256 checksums of the public files for reproducibility. The page respects the browser's reduced-motion preference.
 
 To publish on GitHub Pages, configure **Settings → Pages → Build and deployment → Source → GitHub Actions** once. The Pages workflow builds and validates the site from reviewed main, then uploads only `site-dist/`. It can also be dispatched manually from main. On another static host, publish only the generated directory and use HTTPS.
 
