@@ -26,6 +26,8 @@ python tools/build_site.py --classic --output site-classic
 
 ## Investigate
 
+Use the top navigation to switch between dashboard sections. On smaller screens, the Pages menu contains the same section links.
+
 - **Overview** shows the actual authentication totals, success/failure ratio, number of detection findings and number of observed file changes. Toggle the daily chart between failed sign-ins and all events. The daily data table gives the underlying counts.
 - **Investigations** shows each finding emitted by the Python/SQLite detector, with filters for severity, source, rule and potential MITRE ATT&CK technique. Select any row to view its evidence, ATT&CK mappings where available, and a chronological timeline. Correlation findings link to their parent authentication and integrity findings.
 - **Event explorer** displays actual events matching the displayed authentication finding evidence, a bounded sample of prior baseline context, and every synthetic file integrity observation. Search accounts, hosts, paths, status, IP addresses, reported country or device values. The event table is an investigation subset with synthetic attack labels omitted during investigation.
